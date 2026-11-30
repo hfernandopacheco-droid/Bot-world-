@@ -482,6 +482,16 @@ export default function App() {
     fetchMarketData(pair);
   };
 
+  const handleSwitchToBestRadarAsset = () => {
+    const entries = Object.entries(radarScoreMap);
+    if (entries.length > 0) {
+      entries.sort((a, b) => b[1] - a[1]);
+      const best = entries[0][0] as ForexPair;
+      handleSelectRadarAsset(best);
+      if (soundEnabled) soundManager.playSignalReady();
+    }
+  };
+
   const isCryptoAsset = selectedPair.includes('BTC') || selectedPair.includes('ETH');
   const nowUtc5 = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
   const utc5Hour = nowUtc5.getHours();
@@ -552,6 +562,7 @@ export default function App() {
           }}
           g1PendingOrder={g1PendingOrder}
           onActivateG1={handleActivateG1}
+          onSwitchToBestRadarAsset={handleSwitchToBestRadarAsset}
         />
       </main>
 

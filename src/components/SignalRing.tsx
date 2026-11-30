@@ -19,6 +19,7 @@ interface SignalRingProps {
   onUpdateBalance: (result: string) => void;
   g1PendingOrder: { pair: ForexPair; direction: 'CALL' | 'PUT'; timeframe: Timeframe } | null;
   onActivateG1: () => void;
+  onSwitchToBestRadarAsset?: () => void;
 }
 
 export const SignalRing: React.FC<SignalRingProps> = ({
@@ -34,6 +35,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   onUpdateBalance,
   g1PendingOrder,
   onActivateG1,
+  onSwitchToBestRadarAsset,
 }) => {
   const [enginePhase, setEnginePhase] = useState<EnginePhase>('IDLE');
   const [auditResult, setAuditResult] = useState<QuantAnalysisResult | null>(null);
@@ -302,14 +304,39 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
         {/* State 0: IDLE */}
         {enginePhase === 'IDLE' && (
-          <div className="w-full flex flex-col items-center py-8 gap-3">
+          <div className="w-full flex flex-col items-center py-6 gap-3">
             <div className="text-4xl font-black text-white tracking-widest">00:00:00</div>
-            <span className="text-xs text-cyan-400 font-bold uppercase tracking-wider bg-cyan-950/50 px-3 py-1 rounded-full border border-cyan-800/60">
-              LISTO PARA ANALIZAR
-            </span>
-            {statusMessage && (
+            <button
+              onClick={handleStartAudit}
+              disabled={newsShieldActive || isAuditing}
+              className="text-xs text-cyan-300 font-extrabold uppercase tracking-wider bg-cyan-950/80 hover:bg-cyan-900 px-5 py-2.5 rounded-full border border-cyan-500/60 transition shadow-lg flex items-center gap-2 cursor-pointer animate-pulse"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>⚡ LISTO PARA ANALIZAR (HAZ CLIC AQUÍ)</span>
+            </button>
+
+            {statusMessage && !auditResult && (
               <div className="mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/40 text-amber-300 text-center text-xs w-full">
                 {statusMessage}
+              </div>
+            )}
+
+            {auditResult && !auditResult.valid && (
+              <div className="mt-3 p-4 rounded-xl bg-amber-500/15 border border-amber-500/60 flex flex-col gap-2.5 text-xs w-full text-center">
+                <div className="text-amber-300 font-bold">
+                  ⚖️ SEÑAL ABORTADA • {auditResult.rejectReason}
+                </div>
+                <p className="text-[11px] text-amber-200/80">
+                  Puntuación obtenida: <strong className="text-amber-300">{auditResult.score}%</strong> (Mínimo requerido: 72%).
+                </p>
+                {onSwitchToBestRadarAsset && (
+                  <button
+                    onClick={onSwitchToBestRadarAsset}
+                    className="w-full mt-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold rounded-lg uppercase tracking-wider transition shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    ⚡ CAMBIAR AL MEJOR PAR DEL RADAR
+                  </button>
+                )}
               </div>
             )}
           </div>
