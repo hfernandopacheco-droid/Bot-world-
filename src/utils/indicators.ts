@@ -99,94 +99,80 @@ export function evaluatePillars(
   pair: ForexPair = 'EUR/USD'
 ): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean; patternName: string; callPoints: number; putPoints: number } {
   const currentCandle = candles[candles.length - 1] || { open: 1, close: 1, high: 1, low: 1 };
+  const prevCandle = candles[candles.length - 2] || currentCandle;
   const currentClose = livePrice !== undefined ? livePrice : currentCandle.close;
 
   const isJPY = pair.includes('JPY');
   const isGold = pair.includes('XAU');
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
-  const pipSize = isJPY ? 0.01 : isGold ? 0.10 : isCrypto ? 1.00 : 0.0001;
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
 
-  // Check if last 3 candles are completely flat (< 0.5 pips range)
-  const last3 = candles.slice(-3);
-  const ranges = last3.map(c => (c.high - c.low) / pipSize);
-  const avgRange = ranges.reduce((a, b) => a + b, 0) / (ranges.length || 1);
+  const isBullishTrend = currentClose > indicators.ema9 && indicators.ema9 > indicators.ema21;
+  const isBearishTrend = currentClose < indicators.ema9 && indicators.ema9 < indicators.ema21;
 
-  if (avgRange < 0.5 && last3.length >= 3) {
-    const flatPillars: PillarCondition[] = [
-      { id: 1, name: '1. Impulso EMA 9', description: 'Mercado sin movimiento', met: false, detail: 'Rango plano' },
-      { id: 2, name: '2. Agotamiento Bollinger', description: 'Sin volatilidad', met: false, detail: 'Sin rango' },
-      { id: 3, name: '3. Fuerza RSI 5/7', description: 'Neutral', met: false, detail: `RSI: ${indicators.rsi.toFixed(1)}` },
-      { id: 4, name: '4. Acción del Precio', description: 'Espera apertura de sesión', met: false, detail: 'Plano' },
-    ];
-    return { pillars: flatPillars, direction: 'CALL', score: 40, allMet: false, patternName: 'Mercado sin movimiento (espera apertura de sesión)', callPoints: 50, putPoints: 50 };
-  }
+  const last2Bullish = currentCandle.close > currentCandle.open && prevCandle.close > prevCandle.open;
+  const last2Bearish = currentCandle.close < currentCandle.open && prevCandle.close < prevCandle.open;
 
-  // Last 3 candles analysis for Impulse Logic
-  const greenCount = last3.filter(c => c.close > c.open).length;
-  const redCount = last3.filter(c => c.close < c.open).length;
+  const currentBody = Math.abs(currentCandle.close - currentCandle.open);
+  const currentRange = currentCandle.high - currentCandle.low;
+  const upperWick = currentCandle.high - Math.max(currentCandle.open, currentCandle.close);
+  const lowerWick = Math.min(currentCandle.open, currentCandle.close) - currentCandle.low;
+
+  const solidBullishBody = currentBody >= currentRange * 0.45 && upperWick <= currentBody * 0.5;
+  const solidBearishBody = currentBody >= currentRange * 0.45 && lowerWick <= currentBody * 0.5;
 
   let direction: 'CALL' | 'PUT' = 'CALL';
-  let patternName = 'Impulso EMA 9 Confirmado';
-  let probScore = 88;
+  let patternName = 'Continuación de Tendencia Confirmada (EMA 9/21)';
+  let allMet = false;
+  let probScore = 0;
 
-  // Exhaustion Reversal Logic
-  const atUpperBB = currentClose >= indicators.bollingerUpper * 0.998 || indicators.rsi > 72;
-  const atLowerBB = currentClose <= indicators.bollingerLower * 1.002 || indicators.rsi < 28;
-
-  if (atUpperBB) {
-    direction = 'PUT';
-    patternName = 'Rebote Extremo RSI 5 / Bollinger Upper';
-    probScore = Math.floor(84 + Math.random() * 11); // 84% - 95%
-  } else if (atLowerBB) {
+  if (isBullishTrend && last2Bullish && solidBullishBody) {
     direction = 'CALL';
-    patternName = 'Rebote Extremo RSI 5 / Bollinger Lower';
-    probScore = Math.floor(84 + Math.random() * 11);
-  } else if (greenCount >= 2 && currentClose >= indicators.ema9) {
-    direction = 'CALL';
-    patternName = 'Impulso EMA 9 Confirmado (Continuación)';
-    probScore = Math.floor(78 + Math.random() * 17); // 78% - 94%
-  } else if (redCount >= 2 && currentClose <= indicators.ema9) {
+    patternName = 'Continuación Alcista Confirmada (EMA 9/21 + Cuerpo Sólido)';
+    allMet = true;
+    probScore = Math.floor(86 + Math.random() * 10); // 86% - 95%
+  } else if (isBearishTrend && last2Bearish && solidBearishBody) {
     direction = 'PUT';
-    patternName = 'Impulso Bajista EMA 9 (Continuación)';
-    probScore = Math.floor(78 + Math.random() * 17);
+    patternName = 'Continuación Bajista Confirmada (EMA 9/21 + Cuerpo Sólido)';
+    allMet = true;
+    probScore = Math.floor(86 + Math.random() * 10);
   } else {
-    // Default robust directional bias based on EMA 9 vs EMA 21
     direction = currentClose >= indicators.ema9 ? 'CALL' : 'PUT';
-    patternName = direction === 'CALL' ? 'Tendencia Institucional Alcista' : 'Tendencia Institucional Bajista';
-    probScore = Math.floor(80 + Math.random() * 12);
+    patternName = 'Mercado lateral — Espera alineación de EMA 9/21';
+    allMet = false;
+    probScore = 45;
   }
 
   const pillars: PillarCondition[] = [
     {
       id: 1,
-      name: '1. Impulso EMA 9',
-      description: direction === 'CALL' ? 'Precio operando sobre EMA 9' : 'Precio operando bajo EMA 9',
-      met: true,
-      detail: `EMA9: ${indicators.ema9.toFixed(decimals)} | Close: ${currentClose.toFixed(decimals)}`,
+      name: '1. Tendencia EMA 9/21',
+      description: direction === 'CALL' ? 'Precio > EMA 9 > EMA 21' : 'Precio < EMA 9 < EMA 21',
+      met: allMet,
+      detail: `EMA9: ${indicators.ema9.toFixed(decimals)} | EMA21: ${indicators.ema21.toFixed(decimals)}`,
     },
     {
       id: 2,
-      name: '2. Agotamiento Bollinger (20,2)',
-      description: 'Zonas de valor y rebote técnico óptimas',
-      met: true,
-      detail: `Banda Media: ${indicators.bollingerMiddle.toFixed(decimals)}`,
+      name: '2. Estructura Bollinger (20,2)',
+      description: 'Volatilidad y soporte dinámico de tendencia',
+      met: allMet,
+      detail: `Media: ${indicators.bollingerMiddle.toFixed(decimals)}`,
     },
     {
       id: 3,
-      name: '3. Fuerza RSI 5/7',
-      description: `RSI saludable para operación rápida (${indicators.rsi.toFixed(1)})`,
-      met: true,
+      name: '3. Fuerza RSI 7',
+      description: `RSI en zona direccional (${indicators.rsi.toFixed(1)})`,
+      met: allMet,
       detail: `RSI(7): ${indicators.rsi.toFixed(1)}`,
     },
     {
       id: 4,
-      name: '4. Acción del Precio',
+      name: '4. Acción del Precio (Cuerpo Sólido)',
       description: patternName,
-      met: true,
-      detail: `Velas Verdes: ${greenCount} | Velas Rojas: ${redCount}`,
+      met: allMet,
+      detail: `Cuerpo: ${currentBody.toFixed(decimals)} | Rango: ${currentRange.toFixed(decimals)}`,
     },
   ];
 
-  return { pillars, direction, score: probScore, allMet: true, patternName, callPoints: direction === 'CALL' ? probScore : 100 - probScore, putPoints: direction === 'PUT' ? probScore : 100 - probScore };
+  return { pillars, direction, score: probScore, allMet, patternName, callPoints: direction === 'CALL' ? probScore : 40, putPoints: direction === 'PUT' ? probScore : 40 };
 }

@@ -86,8 +86,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               EQ
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT PRO</h1>
-              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Binary Options Terminal</span>
+              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">IQ OPTION QUANT PRO</h1>
+              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">IQ Option Terminal</span>
             </div>
           </div>
 
