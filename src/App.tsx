@@ -25,7 +25,29 @@ export default function App() {
   const [currentPrice, setCurrentPrice] = useState<number>(1.085000);
   const [apiNotice, setApiNotice] = useState<string | null>(null);
 
-  const [activeOrder, setActiveOrder] = useState<SignalOrder | null>(null);
+  // Active Order initialized from localStorage with Date.now() persistence (iOS Safari / PWA background sync)
+  const [activeOrder, setActiveOrder] = useState<SignalOrder | null>(() => {
+    try {
+      const savedStr = localStorage.getItem('exnova_active_order');
+      if (savedStr) {
+        const saved = JSON.parse(savedStr);
+        const now = Date.now();
+        if (now < saved.endTime) {
+          const rem = Math.ceil((saved.endTime - now) / 1000);
+          return {
+            ...saved,
+            remainingSeconds: rem,
+          };
+        } else {
+          localStorage.removeItem('exnova_active_order');
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
   const [g1PendingOrder, setG1PendingOrder] = useState<{ pair: ForexPair; direction: 'CALL' | 'PUT'; timeframe: Timeframe } | null>(null);
   const g1TimeoutRef = useRef<any>(null);
 
@@ -82,13 +104,6 @@ export default function App() {
     'ETH/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
   });
 
-  const currentPriceRef = useRef(currentPrice);
-  currentPriceRef.current = currentPrice;
-
-  const candlesRef = useRef(candles);
-  candlesRef.current = candles;
-
-  // 30-day backtest mock data
   const [backtestDays] = useState<BacktestDay[]>(() => {
     const days: BacktestDay[] = [];
     const nowTime = Date.now();
@@ -109,6 +124,12 @@ export default function App() {
     return days;
   });
 
+  const currentPriceRef = useRef(currentPrice);
+  currentPriceRef.current = currentPrice;
+
+  const candlesRef = useRef(candles);
+  candlesRef.current = candles;
+
   // Save history to localStorage
   useEffect(() => {
     try {
@@ -117,6 +138,110 @@ export default function App() {
       // ignore
     }
   }, [history]);
+
+  // Save active order with endTime timestamp to localStorage
+  useEffect(() => {
+    if (activeOrder) {
+      try {
+        localStorage.setItem('exnova_active_order', JSON.stringify({
+          ...activeOrder,
+          endTime: Date.now() + activeOrder.remainingSeconds * 1000,
+        }));
+      } catch {
+        // ignore
+      }
+    } else {
+      localStorage.removeItem('exnova_active_order');
+    }
+  }, [activeOrder]);
+
+  // Screen Wake Lock API for iOS Safari / PWA persistence
+  useEffect(() => {
+    let wakeLock: any = null;
+    const requestWakeLock = async () => {
+      try {
+        if ('wakeLock' in navigator && activeOrder) {
+          wakeLock = await (navigator as any).wakeLock.request('screen');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    requestWakeLock();
+    return () => {
+      if (wakeLock) wakeLock.release().catch(() => {});
+    };
+  }, [activeOrder]);
+
+  // Resolve expired order when returning from background
+  const resolveExpiredOrder = useCallback((saved: any) => {
+    const finalPrice = currentPriceRef.current;
+    const isWin = saved.direction === 'CALL' ? finalPrice > saved.entryPrice : finalPrice < saved.entryPrice;
+    const resultRes: 'GANADA G0' | 'PERDIDA' = isWin ? 'GANADA G0' : 'PERDIDA';
+
+    if (resultRes === 'GANADA G0' && soundEnabled) {
+      soundManager.playSuccessChime();
+      confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+    } else if (resultRes === 'PERDIDA') {
+      setG1PendingOrder({ pair: saved.pair, direction: saved.direction, timeframe: saved.timeframe });
+      if (g1TimeoutRef.current) clearTimeout(g1TimeoutRef.current);
+      g1TimeoutRef.current = setTimeout(() => {
+        setG1PendingOrder(null);
+      }, 10000);
+    }
+
+    const newRecord: HistoryRecord = {
+      id: Math.random().toString(36).substr(2, 9),
+      time: new Date().toLocaleTimeString(),
+      pair: saved.pair,
+      timeframe: saved.timeframe,
+      direction: saved.direction,
+      entryPrice: saved.entryPrice,
+      closePrice: finalPrice,
+      result: resultRes,
+      recommendation: saved.recommendation || 'Operación VIP Cerrada (Background Sync)',
+    };
+
+    setHistory((h) => [newRecord, ...h]);
+    setDemoBalanceHistory((b) => {
+      const lastBal = b[b.length - 1]?.balance || 10000;
+      const diff = resultRes.includes('GANADA') ? 85 : -100;
+      return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
+    });
+
+    localStorage.removeItem('exnova_active_order');
+    setActiveOrder(null);
+  }, [soundEnabled]);
+
+  // Visibility Change & Focus Re-sync (iOS Safari / PWA background persistence)
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchMarketData(selectedPair);
+        const savedOrderStr = localStorage.getItem('exnova_active_order');
+        if (savedOrderStr) {
+          try {
+            const saved = JSON.parse(savedOrderStr);
+            const now = Date.now();
+            if (now >= saved.endTime) {
+              resolveExpiredOrder(saved);
+            } else {
+              const rem = Math.ceil((saved.endTime - now) / 1000);
+              setActiveOrder((prev) => prev ? { ...prev, remainingSeconds: rem } : null);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleVisibility);
+    };
+  }, [selectedPair, resolveExpiredOrder]);
 
   // Fetch real market data from Twelve Data coupled with timeframe
   const fetchMarketData = useCallback(async (targetPair: ForexPair = selectedPair) => {
@@ -316,68 +441,37 @@ export default function App() {
     setActiveOrder(g1Order);
   };
 
-  // Active Order Timer & Evaluation
+  // Active Order Timer anchored to Date.now() for iOS Safari / PWA zero freezing
   useEffect(() => {
     if (!activeOrder) return;
 
     const timer = setInterval(() => {
-      setActiveOrder((prev) => {
-        if (!prev) return null;
-        const nextRem = prev.remainingSeconds - 1;
+      const savedStr = localStorage.getItem('exnova_active_order');
+      if (savedStr) {
+        try {
+          const saved = JSON.parse(savedStr);
+          const now = Date.now();
+          const rem = Math.max(0, Math.ceil((saved.endTime - now) / 1000));
 
-        if (soundEnabled && nextRem <= 10 && nextRem > 0) {
-          soundManager.playCountdownTick();
-        }
-
-        if (nextRem <= 0) {
-          const finalPrice = currentPriceRef.current;
-          const isWin = prev.direction === 'CALL' ? finalPrice > prev.entryPrice : finalPrice < prev.entryPrice;
-          const resultRes: 'GANADA G0' | 'GANADA G1' | 'PERDIDA' = isWin ? 'GANADA G0' : 'PERDIDA';
-
-          if (resultRes.includes('GANADA') && soundEnabled) {
-            soundManager.playSuccessChime();
-            confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-          } else if (resultRes === 'PERDIDA') {
-            setG1PendingOrder({ pair: prev.pair, direction: prev.direction, timeframe: prev.timeframe });
-            if (g1TimeoutRef.current) clearTimeout(g1TimeoutRef.current);
-            g1TimeoutRef.current = setTimeout(() => {
-              setG1PendingOrder(null);
-            }, 10000);
+          if (rem <= 0) {
+            resolveExpiredOrder(saved);
+            clearInterval(timer);
+            return;
           }
 
-          const newRecord: HistoryRecord = {
-            id: prev.id,
-            time: new Date().toLocaleTimeString(),
-            pair: prev.pair,
-            timeframe: prev.timeframe,
-            direction: prev.direction,
-            entryPrice: prev.entryPrice,
-            closePrice: finalPrice,
-            result: resultRes,
-            recommendation: prev.recommendation || 'Operación VIP Cerrada',
-          };
+          if (soundEnabled && rem <= 10 && rem > 0) {
+            soundManager.playCountdownTick();
+          }
 
-          setHistory((h) => [newRecord, ...h]);
-
-          setDemoBalanceHistory((b) => {
-            const lastBal = b[b.length - 1]?.balance || 10000;
-            const diff = resultRes.includes('GANADA') ? 85 : -100;
-            return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
-          });
-
-          setScannedScore(0);
-          setScannedPillars([]);
-          setScanStatusMessage(null);
-          setIsRadarActive(false);
-          return null;
+          setActiveOrder((prev) => prev ? { ...prev, remainingSeconds: rem } : null);
+        } catch {
+          // fallback
         }
-
-        return { ...prev, remainingSeconds: nextRem };
-      });
+      }
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [activeOrder, soundEnabled]);
+  }, [activeOrder, soundEnabled, resolveExpiredOrder]);
 
   const handleSelectRadarAsset = (pair: ForexPair) => {
     setSelectedPair(pair);
