@@ -1,9 +1,9 @@
-export type ForexPair = 'EUR/USD' | 'GBP/USD' | 'USD/JPY' | 'EUR/JPY' | 'AUD/USD' | 'USD/CAD';
+export type ForexPair = 'EUR/USD' | 'GBP/USD' | 'USD/JPY' | 'EUR/JPY' | 'AUD/USD' | 'USD/CAD' | 'EUR/GBP' | 'GBP/JPY';
 
 export type Timeframe = '1M' | '2M' | '5M' | '10M';
 
 export interface Candle {
-  time: number; // timestamp or string
+  time: number;
   open: number;
   high: number;
   low: number;
@@ -12,8 +12,8 @@ export interface Candle {
 }
 
 export interface TechnicalIndicators {
-  ema50: number;
-  ema200: number;
+  ema9: number;
+  ema21: number;
   bollingerUpper: number;
   bollingerMiddle: number;
   bollingerLower: number;

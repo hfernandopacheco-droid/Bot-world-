@@ -13,9 +13,11 @@ import confetti from 'canvas-confetti';
 export default function App() {
   const [selectedPair, setSelectedPair] = useState<ForexPair>('EUR/USD');
   const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1M');
+  const [selectedExpiration, setSelectedExpiration] = useState<Timeframe>('1M');
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('exnova_twelve_apikey') || '');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false);
+  const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false); // Default OFF
+  const [autoMode, setAutoMode] = useState<boolean>(false);
   const [isLive, setIsLive] = useState<boolean>(false);
 
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -115,7 +117,6 @@ export default function App() {
             volume: parseFloat(v.volume || '100'),
           }));
 
-          // If timeframe is 2M or 10M, group candles mathematically
           let processed = rawValues;
           if (selectedTimeframe === '2M' || selectedTimeframe === '10M') {
             const grouped: Candle[] = [];
@@ -145,7 +146,6 @@ export default function App() {
       }
     }
 
-    // Simulation fallback
     setIsLive(false);
     const simCandles = generateSimulationCandles(selectedPair, selectedTimeframe);
     setCandles(simCandles);
@@ -154,7 +154,7 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
 
-  // Polling every 12 seconds (respecting free tier rate limit)
+  // Polling every 12 seconds
   useEffect(() => {
     fetchMarketData();
     const interval = setInterval(fetchMarketData, 12000);
@@ -178,27 +178,27 @@ export default function App() {
 
   const prevScoreRef = useRef<number>(0);
 
-  // Trigger sound when reaching 100%
+  // Trigger sound when reaching 100% or auto mode
   useEffect(() => {
-    if (score === 100 && prevScoreRef.current < 100 && !newsShieldActive && !activeOrder) {
+    if ((score === 100 || (autoMode && score >= 80)) && prevScoreRef.current < 80 && !newsShieldActive && !activeOrder) {
       if (soundEnabled) {
         soundManager.playSignalReady();
       }
       triggerSignal(direction);
     }
     prevScoreRef.current = score;
-  }, [score, direction, newsShieldActive, activeOrder, soundEnabled]);
+  }, [score, direction, newsShieldActive, activeOrder, soundEnabled, autoMode]);
 
   // Trigger Signal Order
   const triggerSignal = (dir: 'CALL' | 'PUT') => {
     if (newsShieldActive || activeOrder) return;
-    const durationSeconds = selectedTimeframe === '1M' ? 60 : selectedTimeframe === '2M' ? 120 : selectedTimeframe === '5M' ? 300 : 600;
+    const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
 
     const newOrder: SignalOrder = {
       id: Math.random().toString(36).substr(2, 9),
       timestamp: Date.now(),
       pair: selectedPair,
-      timeframe: selectedTimeframe,
+      timeframe: selectedExpiration,
       direction: dir,
       entryPrice: currentPrice,
       status: 'ACTIVE',
@@ -206,6 +206,17 @@ export default function App() {
       totalSeconds: durationSeconds,
     };
     setActiveOrder(newOrder);
+  };
+
+  // Instant Scan Now handler
+  const handleScanNow = () => {
+    fetchMarketData();
+    if (soundEnabled) {
+      soundManager.playSignalReady();
+    }
+    setTimeout(() => {
+      triggerSignal(direction);
+    }, 1500);
   };
 
   // Active Order Timer & Evaluation
@@ -298,6 +309,11 @@ export default function App() {
           pair={selectedPair}
           timeframe={selectedTimeframe}
           currentPrice={currentPrice}
+          onScanNow={handleScanNow}
+          autoMode={autoMode}
+          onToggleAutoMode={setAutoMode}
+          selectedExpiration={selectedExpiration}
+          onSelectExpiration={setSelectedExpiration}
         />
       </main>
 

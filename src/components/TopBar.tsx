@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download } from 'lucide-react';
+import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download, ChevronDown } from 'lucide-react';
 import { ForexPair, Timeframe } from '../types';
 
 interface TopBarProps {
@@ -15,7 +15,7 @@ interface TopBarProps {
   onOpenBacktest: () => void;
 }
 
-const PAIRS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD'];
+const PAIRS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY'];
 const TIMEFRAMES: Timeframe[] = ['1M', '2M', '5M', '10M'];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -36,7 +36,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
 
   useEffect(() => {
-    // PWA install prompt listeners
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e);
@@ -51,7 +50,6 @@ export const TopBar: React.FC<TopBarProps> = ({
       setIsInstalled(true);
     }
 
-    // Clock and candle timer
     const interval = setInterval(() => {
       const now = new Date();
       setCurrentTime(now.toTimeString().split(' ')[0]);
@@ -92,7 +90,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
           <div>
             <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT</h1>
-            <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Institutional Terminal</span>
+            <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Binary Scalping Terminal</span>
           </div>
         </div>
 
@@ -109,21 +107,22 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Zone 2: Forex Pairs & Timeframes */}
+      {/* Zone 2: Dropdown Pair Selector & Timeframes */}
       <div className="flex flex-wrap items-center justify-center gap-3">
-        {/* Forex Pair Selector */}
-        <div className="flex items-center bg-[#0B0E14] border border-[#1E222D] rounded-lg p-1">
-          {PAIRS.map((pair) => (
-            <button
-              key={pair}
-              onClick={() => onSelectPair(pair)}
-              className={`px-3 py-1.5 text-xs font-mono font-semibold rounded-md transition ${
-                selectedPair === pair ? 'bg-cyan-600 text-white shadow' : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              {pair}
-            </button>
-          ))}
+        {/* Compact Dropdown Select for Pairs */}
+        <div className="relative">
+          <select
+            value={selectedPair}
+            onChange={(e) => onSelectPair(e.target.value as ForexPair)}
+            className="appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3 py-2 pr-8 focus:border-cyan-500 focus:outline-none cursor-pointer"
+          >
+            {PAIRS.map((pair) => (
+              <option key={pair} value={pair} className="bg-[#131722] text-white">
+                {pair} (Binarias)
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="w-4 h-4 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
         {/* Timeframe Selector */}

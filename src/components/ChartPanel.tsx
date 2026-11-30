@@ -20,6 +20,10 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
   const bbLowerSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const entryLineRef = useRef<ISeriesApi<'Line'> | null>(null);
 
+  const isJPY = pair.includes('JPY');
+  const decimals = isJPY ? 3 : 5;
+  const minMove = isJPY ? 0.001 : 0.00001;
+
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
@@ -56,22 +60,35 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
       borderVisible: false,
       wickUpColor: '#10B981',
       wickDownColor: '#EF4444',
+      priceFormat: {
+        type: 'price',
+        precision: decimals,
+        minMove: minMove,
+      },
     });
     candlestickSeriesRef.current = candlestickSeries as any;
 
-    const ema50Series = chart.addSeries(LineSeries, { color: '#06B6D4', lineWidth: 2, title: 'EMA 50' });
+    const lineConfig = {
+      priceFormat: {
+        type: 'price' as const,
+        precision: decimals,
+        minMove: minMove,
+      },
+    };
+
+    const ema50Series = chart.addSeries(LineSeries, { color: '#06B6D4', lineWidth: 2, title: 'EMA 9', ...lineConfig });
     ema50SeriesRef.current = ema50Series as any;
 
-    const ema200Series = chart.addSeries(LineSeries, { color: '#F97316', lineWidth: 2, title: 'EMA 200' });
+    const ema200Series = chart.addSeries(LineSeries, { color: '#F97316', lineWidth: 2, title: 'EMA 21', ...lineConfig });
     ema200SeriesRef.current = ema200Series as any;
 
-    const bbUpperSeries = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.5)', lineWidth: 1, lineStyle: 2, title: 'BB Upper' });
+    const bbUpperSeries = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.5)', lineWidth: 1, lineStyle: 2, title: 'BB Upper', ...lineConfig });
     bbUpperSeriesRef.current = bbUpperSeries as any;
 
-    const bbLowerSeries = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.5)', lineWidth: 1, lineStyle: 2, title: 'BB Lower' });
+    const bbLowerSeries = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.5)', lineWidth: 1, lineStyle: 2, title: 'BB Lower', ...lineConfig });
     bbLowerSeriesRef.current = bbLowerSeries as any;
 
-    const entryLine = chart.addSeries(LineSeries, { color: '#EAB308', lineWidth: 2, lineStyle: 1, title: 'Precio de Entrada' });
+    const entryLine = chart.addSeries(LineSeries, { color: '#EAB308', lineWidth: 2, lineStyle: 1, title: 'Precio de Entrada', ...lineConfig });
     entryLineRef.current = entryLine as any;
 
     const handleResize = () => {
@@ -89,14 +106,13 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
       window.removeEventListener('resize', handleResize);
       chart.remove();
     };
-  }, []);
+  }, [isJPY, decimals, minMove]);
 
   // Update chart data whenever candles change with strict ascending sorting and deduplication
   useEffect(() => {
     if (!candles || candles.length === 0) return;
     if (!candlestickSeriesRef.current) return;
 
-    // Format, sort ascending by time, and filter out duplicate timestamps
     const formattedCandles: CandlestickData[] = candles.map((c) => ({
       time: (typeof c.time === 'number' ? Math.floor(c.time / 1000) : c.time) as any,
       open: c.open,
@@ -115,7 +131,6 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
     candlestickSeriesRef.current.setData(uniqueCandles);
 
-    // Calculate indicators for lines using sorted unique candles
     const closes = uniqueCandles.map((c) => c.close as number);
     const times = uniqueCandles.map((c) => c.time);
 
@@ -131,11 +146,10 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
       return result;
     };
 
-    if (ema50SeriesRef.current) ema50SeriesRef.current.setData(calculateEMAArray(50));
-    if (ema200SeriesRef.current) ema200SeriesRef.current.setData(calculateEMAArray(200));
+    if (ema50SeriesRef.current) ema50SeriesRef.current.setData(calculateEMAArray(9));
+    if (ema200SeriesRef.current) ema200SeriesRef.current.setData(calculateEMAArray(21));
 
-    // Bollinger and entry line
-    const bbPeriod = 20;
+    const bbPeriod = 14;
     const upperData: LineData[] = [];
     const lowerData: LineData[] = [];
     const entryData: LineData[] = [];
@@ -176,12 +190,12 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
         <div className="flex items-center gap-4">
           <span className="font-bold text-white tracking-wider">{pair}</span>
           <span className="text-cyan-400">TF: {timeframe}</span>
-          <span className="text-gray-400">Precio Actual: <strong className="text-white">{currentPrice.toFixed(5)}</strong></span>
+          <span className="text-gray-400">Precio Actual: <strong className="text-white">{currentPrice.toFixed(decimals)}</strong></span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-cyan-400" /> EMA 50</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-orange-500" /> EMA 200</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500" /> Bollinger 20,2</span>
+          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-cyan-400" /> EMA 9</span>
+          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-orange-500" /> EMA 21</span>
+          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500" /> Bollinger 14,2</span>
         </div>
       </div>
 
@@ -192,8 +206,8 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
         }`}>
           <div className="flex items-center gap-2">
             <span>SEÑAL ACTIVA: {activeOrder.direction} ({activeOrder.pair})</span>
-            <span>Entrada: {activeOrder.entryPrice.toFixed(5)}</span>
-            <span>Actual: {currentPrice.toFixed(5)}</span>
+            <span>Entrada: {activeOrder.entryPrice.toFixed(decimals)}</span>
+            <span>Actual: {currentPrice.toFixed(decimals)}</span>
           </div>
           <div>
             {isWinning ? '🟢 EN GANANCIA' : '🔴 EN PÉRDIDA'} | Quedan {activeOrder.remainingSeconds}s
