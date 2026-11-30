@@ -104,7 +104,7 @@ export default function App() {
     }
   }, [history]);
 
-  // Generate simulation fallback candles with strictly unique timestamps
+  // Generate simulation fallback candles
   const generateSimulationCandles = useCallback((pair: ForexPair, tf: Timeframe) => {
     const basePrice = pair.includes('JPY') ? 154.50 : pair.includes('GBP') ? 1.2850 : 1.0850;
     const volatility = pair.includes('JPY') ? 0.15 : 0.0012;
@@ -159,10 +159,10 @@ export default function App() {
         let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
         let scoreVal = 0;
 
-        if (ind.ema20 > ind.ema50 && ind.rsi >= 48 && ind.rsi <= 72) {
+        if (ind.ema20 > ind.ema50 && ind.rsi >= 45 && ind.rsi <= 70) {
           strengthType = 'Alcista';
           scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (ind.rsi - 50);
-        } else if (ind.ema20 < ind.ema50 && ind.rsi >= 28 && ind.rsi <= 52) {
+        } else if (ind.ema20 < ind.ema50 && ind.rsi >= 30 && ind.rsi <= 55) {
           strengthType = 'Bajista';
           scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (50 - ind.rsi);
         }
@@ -191,7 +191,7 @@ export default function App() {
     scanTrendStrengths();
   }, []);
 
-  // Fetch or simulate market data for selected pair & timeframe
+  // Fetch full candles for chart & indicators
   const fetchMarketData = useCallback(async () => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
@@ -247,7 +247,7 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
 
-  // Synchronize on pair or timeframe change (Reset to 0% rest)
+  // Synchronize on pair or timeframe change
   useEffect(() => {
     setScannedScore(0);
     setScannedPillars([]);
@@ -256,15 +256,86 @@ export default function App() {
     fetchMarketData();
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
-  // Real-time tick fluctuation for realism
+  // 10-Second Real Price Polling (/price) to protect API quota (6 req/min)
   useEffect(() => {
-    const tickInterval = setInterval(() => {
+    if (!apiKey.trim()) return;
+
+    const priceInterval = setInterval(async () => {
+      try {
+        const res = await fetch(`https://api.twelvedata.com/price?symbol=${selectedPair}&apikey=${apiKey.trim()}`);
+        const data = await res.json();
+        if (data && data.price) {
+          const realPrice = parseFloat(data.price);
+          setCurrentPrice(realPrice);
+
+          setCandles((prev) => {
+            if (prev.length === 0) return prev;
+            const updated = [...prev];
+            const last = { ...updated[updated.length - 1] };
+            last.close = realPrice;
+            last.high = Math.max(last.high, realPrice);
+            last.low = Math.min(last.low, realPrice);
+            updated[updated.length - 1] = last;
+            return updated;
+          });
+        }
+      } catch {
+        // ignore network hiccup
+      }
+    }, 10000);
+
+    return () => clearInterval(priceInterval);
+  }, [selectedPair, apiKey]);
+
+  // 1.5s Micro-movement & Minute Rollover (`:00s`)
+  useEffect(() => {
+    const microInterval = setInterval(() => {
+      const now = new Date();
+      const seconds = now.getSeconds();
+
+      // Micro-fluctuation
       setCurrentPrice((prev) => {
-        const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.02 : 0.00015);
-        return prev + delta;
+        const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.01 : 0.00001);
+        const newP = prev + delta;
+
+        // Mutate latest candle close/high/low smoothly
+        setCandles((cList) => {
+          if (cList.length === 0) return cList;
+          const updated = [...cList];
+          const last = { ...updated[updated.length - 1] };
+          last.close = newP;
+          last.high = Math.max(last.high, newP);
+          last.low = Math.min(last.low, newP);
+          updated[updated.length - 1] = last;
+          return updated;
+        });
+
+        return newP;
       });
+
+      // Minute Rollover (:00s) -> open new candle
+      if (seconds === 0) {
+        setCandles((cList) => {
+          if (cList.length === 0) return cList;
+          const last = cList[cList.length - 1];
+          const newTime = Date.now();
+          if (newTime - last.time >= 50000) {
+            const newCandle: Candle = {
+              time: newTime,
+              open: last.close,
+              high: last.close,
+              low: last.close,
+              close: last.close,
+              volume: 100,
+            };
+            return [...cList, newCandle];
+          }
+          return cList;
+        });
+      }
     }, 1500);
-    return () => clearInterval(tickInterval);
+
+    return () => clearInterval(microInterval);
   }, [selectedPair]);
 
   // Trigger Signal Order helper
@@ -295,7 +366,7 @@ export default function App() {
     setActiveOrder(newOrder);
   };
 
-  // Active Radar Mode (15 Seconds) upon clicking "Analizar Entrada"
+  // Active Radar Mode (15 Seconds)
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setIsScanning(true);
@@ -310,13 +381,11 @@ export default function App() {
 
     setIsScanning(false);
 
-    // If already met instantly
     if (freshEval.allMet) {
       triggerOrder(freshEval.direction, freshEval.pillars);
       return;
     }
 
-    // Otherwise, activate 15-second Active Radar Mode evaluating every tick
     setIsRadarActive(true);
     setScanStatusMessage(null);
 
@@ -348,7 +417,7 @@ export default function App() {
     }, 1000);
   };
 
-  // Active Order Timer & Evaluation (Reset to 0% rest when finished)
+  // Active Order Timer & Evaluation
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -446,10 +515,10 @@ export default function App() {
         <SignalRing
           score={scannedScore}
           pillars={scannedPillars.length > 0 ? scannedPillars : [
-            { id: 1, name: 'Pilar 1 — Tendencia EMA 20/50', description: '', met: false, detail: '' },
-            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger)', description: '', met: false, detail: '' },
-            { id: 3, name: 'Pilar 3 — Momentum RSI 7 + Estocástico', description: '', met: false, detail: '' },
-            { id: 4, name: 'Pilar 4 — Vela Gatillo (Acción Precio)', description: '', met: false, detail: '' },
+            { id: 1, name: 'Pilar 1 — Estructura y Tendencia (EMA 20/50)', description: '', met: false, detail: '' },
+            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger + EMA 20)', description: '', met: false, detail: '' },
+            { id: 3, name: 'Pilar 3 — Fuerza y Giro (RSI 7 + Estocástico)', description: '', met: false, detail: '' },
+            { id: 4, name: 'Pilar 4 — Gatillo de Vela (Acción Precio)', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
           activeOrder={activeOrder}

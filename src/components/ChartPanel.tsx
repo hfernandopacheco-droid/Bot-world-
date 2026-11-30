@@ -22,12 +22,13 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
   const [candleTimer, setCandleTimer] = useState<string>('00:00s');
   const [isClosingSoon, setIsClosingSoon] = useState<boolean>(false);
+  const [timezone,setTimezone] = useState<'auto' | 'utc-5' | 'utc0'>('auto');
 
   const isJPY = pair.includes('JPY');
   const decimals = isJPY ? 3 : 5;
   const minMove = isJPY ? 0.001 : 0.00001;
 
-  // Candle close timer
+  // Candle close timer & live seconds
   useEffect(() => {
     const timer = setInterval(() => {
       const now = new Date();
@@ -39,6 +40,23 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Timezone formatter helper
+  const formatTimeWithTimezone = (unixSeconds: number, tz: 'auto' | 'utc-5' | 'utc0'): string => {
+    const date = new Date(unixSeconds * 1000);
+    let timeZone = undefined;
+    if (tz === 'utc-5') timeZone = 'Etc/GMT+5';
+    else if (tz === 'utc0') timeZone = 'UTC';
+
+    const options: Intl.DateTimeFormatOptions = {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+      ...(timeZone ? { timeZone } : {}),
+    };
+    return new Intl.DateTimeFormat('en-GB', options).format(date);
+  };
 
   useEffect(() => {
     if (!chartContainerRef.current) return;
@@ -63,6 +81,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
         borderColor: '#1E222D',
         timeVisible: true,
         secondsVisible: false,
+        tickMarkFormatter: (time: number) => formatTimeWithTimezone(time, timezone),
       },
       width: chartContainerRef.current.clientWidth,
       height: chartContainerRef.current.clientHeight || 500,
@@ -92,10 +111,10 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
       },
     };
 
-    const ema50Series = chart.addSeries(LineSeries, { color: '#06B6D4', lineWidth: 2, title: 'EMA 9', ...lineConfig });
+    const ema50Series = chart.addSeries(LineSeries, { color: '#06B6D4', lineWidth: 2, title: 'EMA 20', ...lineConfig });
     ema50SeriesRef.current = ema50Series as any;
 
-    const ema200Series = chart.addSeries(LineSeries, { color: '#F97316', lineWidth: 2, title: 'EMA 21', ...lineConfig });
+    const ema200Series = chart.addSeries(LineSeries, { color: '#F97316', lineWidth: 2, title: 'EMA 50', ...lineConfig });
     ema200SeriesRef.current = ema200Series as any;
 
     const bbUpperSeries = chart.addSeries(LineSeries, { color: 'rgba(59, 130, 246, 0.5)', lineWidth: 1, lineStyle: 2, title: 'BB Upper', ...lineConfig });
@@ -122,8 +141,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
       window.removeEventListener('resize', handleResize);
       chart.remove();
     };
-  }, [isJPY, decimals, minMove]);
+  }, [isJPY, decimals, minMove, timezone]);
 
+  // Update chart data whenever candles change
   useEffect(() => {
     if (!candles || candles.length === 0) return;
     if (!candlestickSeriesRef.current) return;
@@ -161,10 +181,10 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
       return result;
     };
 
-    if (ema50SeriesRef.current) ema50SeriesRef.current.setData(calculateEMAArray(9));
-    if (ema200SeriesRef.current) ema200SeriesRef.current.setData(calculateEMAArray(21));
+    if (ema50SeriesRef.current) ema50SeriesRef.current.setData(calculateEMAArray(20));
+    if (ema200SeriesRef.current) ema200SeriesRef.current.setData(calculateEMAArray(50));
 
-    const bbPeriod = 14;
+    const bbPeriod = 20;
     const upperData: LineData[] = [];
     const lowerData: LineData[] = [];
     const entryData: LineData[] = [];
@@ -198,22 +218,40 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
   return (
     <div className="flex-1 flex flex-col bg-[#131722] rounded-xl border border-[#1E222D] overflow-hidden relative shadow-xl">
-      {/* Chart Top Bar Header with Candle Timer */}
+      {/* Chart Top Header with Timezone Selector and Candle Timer */}
       <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-[#0B0E14] border-b border-[#1E222D] font-mono text-xs gap-3">
         <div className="flex items-center gap-4">
           <span className="font-bold text-white tracking-wider">{pair}</span>
           <span className="text-cyan-400">TF: {timeframe}</span>
           <span className="text-gray-400">Precio Actual: <strong className="text-white">{currentPrice.toFixed(decimals)}</strong></span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-gray-400">Cierre Vela:</span>
-          <span className={`px-2 py-0.5 rounded border font-bold ${
-            isClosingSoon
-              ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400 animate-pulse text-sm'
-              : 'bg-[#1E222D] border-gray-700 text-white'
-          }`}>
-            {candleTimer}
-          </span>
+
+        <div className="flex items-center gap-4">
+          {/* Timezone Selector */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-gray-400 text-[11px]">Zona Horaria:</span>
+            <select
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value as 'auto' | 'utc-5' | 'utc0')}
+              className="bg-[#1E222D] text-white border border-gray-700 rounded px-2 py-1 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
+            >
+              <option value="auto">Auto (Polonia UTC+1)</option>
+              <option value="utc-5">Exnova (UTC-5)</option>
+              <option value="utc0">Londres (UTC+0)</option>
+            </select>
+          </div>
+
+          {/* Candle Timer */}
+          <div className="flex items-center gap-2">
+            <span className="text-gray-400">Cierre Vela:</span>
+            <span className={`px-2 py-0.5 rounded border font-bold ${
+              isClosingSoon
+                ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400 animate-pulse text-sm'
+                : 'bg-[#1E222D] border-gray-700 text-white'
+            }`}>
+              {candleTimer}
+            </span>
+          </div>
         </div>
       </div>
 
