@@ -115,7 +115,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ pair, timeframe, activeO
               onChange={(e) => setSelectedTz(e.target.value)}
               className="appearance-none bg-[#131722] border border-[#1E222D] text-cyan-300 font-mono text-xs rounded-lg px-3 py-1.5 pr-7 focus:outline-none focus:border-cyan-500 cursor-pointer"
             >
-              <option value="America/Bogota">Exnova (UTC-5)</option>
+              <option value="America/Bogota">Casatrade (UTC-5)</option>
               <option value="Europe/Warsaw">Polonia (UTC+1)</option>
               <option value="Etc/UTC">Londres (UTC+0)</option>
             </select>

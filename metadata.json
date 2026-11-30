@@ -1,6 +1,6 @@
 {
-  "name": "DERIV QUANT PRO",
-  "description": "Terminal institucional de trading cuantitativo para contratos Rise/Fall de Deriv en tiempo real con TradingView y motor de alta efectividad",
+  "name": "CASATRADE QUANT PRO",
+  "description": "Terminal institucional de opciones binarias sincronizada con velas y radar activo en tiempo real con TradingView",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

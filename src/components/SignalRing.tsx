@@ -66,6 +66,12 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const progressPercent = isRadarActive ? (metCount / 4) * 100 : score;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
+  const [tick, setTick] = useState(0);
+  React.useEffect(() => {
+    const t = setInterval(() => setTick((v) => v + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+
   const isJPY = pair.includes('JPY');
   const isGold = pair.includes('XAU');
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
@@ -76,8 +82,8 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
   const now = new Date();
-  const secondsToClose = 60 - now.getSeconds();
-  const isNowAction = secondsToClose <= 3 || secondsToClose >= 50;
+  const secondsToClose = Math.max(0, 60 - now.getSeconds());
+  const isNowAction = secondsToClose <= 5 || secondsToClose >= 55;
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
@@ -197,11 +203,21 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 <span className="text-2xl font-extrabold">{activeOrder.remainingSeconds}s</span>
               </div>
 
-              {/* Ultra-Clear Exnova Instruction & Pattern */}
-              <div className="bg-black/40 p-3 rounded-lg border border-white/20 flex flex-col gap-1">
-                <div className="text-cyan-300 font-bold text-xs tracking-wider">
-                  ⚡ ENTRAR AHORA EN EXNOVA • EXPIRACIÓN: {activeOrder.timeframe}
-                </div>
+              {/* Casatrade Candle Sync Instruction & Pattern */}
+              <div className={`p-3 rounded-lg border flex flex-col gap-1 font-mono ${
+                secondsToClose > 8
+                  ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
+                  : 'bg-emerald-950/90 border-emerald-500 text-emerald-300 animate-pulse'
+              }`}>
+                {secondsToClose > 8 ? (
+                  <div className="font-bold text-xs tracking-wider">
+                    ⏳ PREPARA CLIC EN CASATRADE • ENTRA EN [{secondsToClose}s] (AL INICIAR VELA)
+                  </div>
+                ) : (
+                  <div className="font-extrabold text-xs tracking-wider text-white">
+                    ⚡ ¡ENTRAR AHORA EN CASATRADE! • EXPIRACIÓN: {activeOrder.timeframe}
+                  </div>
+                )}
                 {activeOrder.recommendation && (
                   <div className="text-[11px] text-gray-200">
                     {activeOrder.recommendation}

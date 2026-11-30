@@ -83,11 +83,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-4 w-full lg:w-auto justify-between lg:justify-start">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center justify-center font-mono font-bold text-red-500">
-              DR
+              CT
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">DERIV QUANT PRO</h1>
-              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">RISE / FALL • DURATION TERMINAL</span>
+              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">CASATRADE QUANT PRO</h1>
+              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">BINARY • CANDLE-SYNC TERMINAL</span>
             </div>
           </div>
 
@@ -173,13 +173,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap bg-gradient-to-r from-red-600/20 to-orange-600/20 border border-red-500/40 text-red-300 hover:bg-red-600/30"
             >
               <Radar className="w-3.5 h-3.5 animate-spin" />
-              <span>{`⚡ DERIV RADAR: ${radarAsset} (${currentRadarScore}% Listo) ▾`}</span>
+              <span>{`⚡ CASATRADE RADAR: ${radarAsset} (${currentRadarScore}% Listo) ▾`}</span>
             </button>
 
             {isRadarDropdownOpen && (
               <div className="absolute left-0 mt-2 w-72 bg-[#131722] border border-[#1E222D] rounded-xl shadow-2xl z-50 p-3 flex flex-col gap-2 font-mono text-xs">
                 <div className="text-[10px] text-gray-400 uppercase tracking-wider pb-2 border-b border-[#1E222D] flex items-center justify-between">
-                  <span>Activos Monitoreados Rise/Fall</span>
+                  <span>Activos Monitoreados Binarias</span>
                   <span className="text-red-400">Rotación 12s</span>
                 </div>
                 <div className="flex flex-col gap-1 max-h-64 overflow-y-auto">
