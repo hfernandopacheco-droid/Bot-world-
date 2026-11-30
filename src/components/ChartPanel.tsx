@@ -181,11 +181,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     }
   }, [candles, activeOrder]);
 
-  const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice >= activeOrder.entryPrice : currentPrice <= activeOrder.entryPrice) : true;
-
   return (
     <div className="flex-1 flex flex-col bg-[#131722] rounded-xl border border-[#1E222D] overflow-hidden relative shadow-xl">
-      {/* Chart Top Bar Info */}
+      {/* Chart Top Bar Info (No active trade banner overlay per rule 3) */}
       <div className="flex items-center justify-between px-4 py-2.5 bg-[#0B0E14] border-b border-[#1E222D] font-mono text-xs">
         <div className="flex items-center gap-4">
           <span className="font-bold text-white tracking-wider">{pair}</span>
@@ -198,22 +196,6 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
           <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500" /> Bollinger 14,2</span>
         </div>
       </div>
-
-      {/* Active Trade Banner Over Chart */}
-      {activeOrder && (
-        <div className={`px-4 py-2 flex items-center justify-between text-xs font-mono font-bold animate-pulse border-b ${
-          isWinning ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-        }`}>
-          <div className="flex items-center gap-2">
-            <span>SEÑAL ACTIVA: {activeOrder.direction} ({activeOrder.pair})</span>
-            <span>Entrada: {activeOrder.entryPrice.toFixed(decimals)}</span>
-            <span>Actual: {currentPrice.toFixed(decimals)}</span>
-          </div>
-          <div>
-            {isWinning ? '🟢 EN GANANCIA' : '🔴 EN PÉRDIDA'} | Quedan {activeOrder.remainingSeconds}s
-          </div>
-        </div>
-      )}
 
       {/* Chart Container */}
       <div ref={chartContainerRef} className="flex-1 w-full min-h-[350px] lg:min-h-[480px]" />

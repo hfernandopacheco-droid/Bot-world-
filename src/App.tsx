@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ForexPair, Timeframe, Candle, SignalOrder, HistoryRecord, BacktestDay } from './types';
 import { calculateIndicators, evaluateConditions } from './utils/indicators';
 import { soundManager } from './utils/audio';
@@ -17,7 +17,6 @@ export default function App() {
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('exnova_twelve_apikey') || '');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false); // Default OFF
-  const [autoMode, setAutoMode] = useState<boolean>(false);
   const [isLive, setIsLive] = useState<boolean>(false);
 
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -44,6 +43,9 @@ export default function App() {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isBacktestOpen, setIsBacktestOpen] = useState<boolean>(false);
+
+  const [scanStatusMessage, setScanStatusMessage] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState<boolean>(false);
 
   // 30-day backtest mock data
   const [backtestDays] = useState<BacktestDay[]>(() => {
@@ -154,11 +156,9 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
 
-  // Polling every 12 seconds
+  // Initial fetch on mount or pair change
   useEffect(() => {
     fetchMarketData();
-    const interval = setInterval(fetchMarketData, 12000);
-    return () => clearInterval(interval);
   }, [fetchMarketData]);
 
   // Real-time tick fluctuation for realism
@@ -172,54 +172,62 @@ export default function App() {
     return () => clearInterval(tickInterval);
   }, [selectedPair]);
 
-  // Calculate technical indicators and score
+  // Calculate technical indicators and score (only evaluate when triggered or reset to 0 otherwise)
   const indicators = calculateIndicators(candles);
-  const { conditions, direction, score } = evaluateConditions(indicators, candles);
+  const evaluation = evaluateConditions(indicators, candles);
 
-  const prevScoreRef = useRef<number>(0);
+  // If not scanning and no active order, keep score at 0 for manual-only rule (Rule 1)
+  const [scannedScore, setScannedScore] = useState<number>(0);
+  const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
+  const [scannedConditions, setScannedConditions] = useState(evaluation.conditions);
 
-  // Trigger sound when reaching 100% or auto mode
-  useEffect(() => {
-    if ((score === 100 || (autoMode && score >= 80)) && prevScoreRef.current < 80 && !newsShieldActive && !activeOrder) {
-      if (soundEnabled) {
-        soundManager.playSignalReady();
-      }
-      triggerSignal(direction);
-    }
-    prevScoreRef.current = score;
-  }, [score, direction, newsShieldActive, activeOrder, soundEnabled, autoMode]);
-
-  // Trigger Signal Order
-  const triggerSignal = (dir: 'CALL' | 'PUT') => {
+  // Smart Scan Now Handler (Rule 2)
+  const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
-    const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
+    setIsScanning(true);
+    setScanStatusMessage('Analizando velas de Twelve Data...');
 
-    const newOrder: SignalOrder = {
-      id: Math.random().toString(36).substr(2, 9),
-      timestamp: Date.now(),
-      pair: selectedPair,
-      timeframe: selectedExpiration,
-      direction: dir,
-      entryPrice: currentPrice,
-      status: 'ACTIVE',
-      remainingSeconds: durationSeconds,
-      totalSeconds: durationSeconds,
-    };
-    setActiveOrder(newOrder);
-  };
+    await fetchMarketData();
 
-  // Instant Scan Now handler
-  const handleScanNow = () => {
-    fetchMarketData();
-    if (soundEnabled) {
-      soundManager.playSignalReady();
-    }
     setTimeout(() => {
-      triggerSignal(direction);
-    }, 1500);
+      const freshIndicators = calculateIndicators(candles);
+      const freshEval = evaluateConditions(freshIndicators, candles);
+
+      setIsScanning(false);
+      // Require at least 4 out of 5 rules (80%+) to generate signal
+      if (freshEval.score >= 80) {
+        setScannedScore(freshEval.score);
+        setScannedDirection(freshEval.direction);
+        setScannedConditions(freshEval.conditions);
+        setScanStatusMessage(null);
+
+        if (soundEnabled) {
+          soundManager.playSignalReady();
+        }
+
+        // Trigger signal order
+        const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
+        const newOrder: SignalOrder = {
+          id: Math.random().toString(36).substr(2, 9),
+          timestamp: Date.now(),
+          pair: selectedPair,
+          timeframe: selectedExpiration,
+          direction: freshEval.direction,
+          entryPrice: currentPrice,
+          status: 'ACTIVE',
+          remainingSeconds: durationSeconds,
+          totalSeconds: durationSeconds,
+        };
+        setActiveOrder(newOrder);
+      } else {
+        setScannedScore(0);
+        setScannedConditions(freshEval.conditions);
+        setScanStatusMessage('Sin entrada óptima en este momento (Mercado lateral)');
+      }
+    }, 2000);
   };
 
-  // Active Order Timer & Evaluation
+  // Active Order Timer & Evaluation (Rule 1: Reset to zero when finished)
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -262,6 +270,9 @@ export default function App() {
             return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
           });
 
+          // Reset score to 0 on finish per Rule 1
+          setScannedScore(0);
+          setScanStatusMessage(null);
           return null;
         }
 
@@ -298,11 +309,11 @@ export default function App() {
           currentPrice={currentPrice}
         />
         <SignalRing
-          score={score}
-          conditions={conditions}
-          direction={direction}
+          score={scannedScore}
+          conditions={scannedConditions}
+          direction={scannedDirection}
           activeOrder={activeOrder}
-          onTriggerSignal={triggerSignal}
+          onTriggerSignal={() => {}}
           newsShieldActive={newsShieldActive}
           soundEnabled={soundEnabled}
           onToggleSound={setSoundEnabled}
@@ -310,10 +321,10 @@ export default function App() {
           timeframe={selectedTimeframe}
           currentPrice={currentPrice}
           onScanNow={handleScanNow}
-          autoMode={autoMode}
-          onToggleAutoMode={setAutoMode}
           selectedExpiration={selectedExpiration}
           onSelectExpiration={setSelectedExpiration}
+          scanStatusMessage={scanStatusMessage}
+          isScanning={isScanning}
         />
       </main>
 

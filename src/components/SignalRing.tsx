@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play } from 'lucide-react';
+import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play, ChevronDown, ChevronUp } from 'lucide-react';
 import { SignalCondition, SignalOrder, ForexPair, Timeframe } from '../types';
 
 interface SignalRingProps {
@@ -15,10 +15,10 @@ interface SignalRingProps {
   timeframe: Timeframe;
   currentPrice: number;
   onScanNow: () => void;
-  autoMode: boolean;
-  onToggleAutoMode: (active: boolean) => void;
   selectedExpiration: Timeframe;
   onSelectExpiration: (tf: Timeframe) => void;
+  scanStatusMessage: string | null;
+  isScanning: boolean;
 }
 
 export const SignalRing: React.FC<SignalRingProps> = ({
@@ -34,52 +34,46 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   timeframe,
   currentPrice,
   onScanNow,
-  autoMode,
-  onToggleAutoMode,
   selectedExpiration,
   onSelectExpiration,
+  scanStatusMessage,
+  isScanning,
 }) => {
-  const [isScanning, setIsScanning] = useState(false);
+  const [expandedRuleId, setExpandedRuleId] = useState<number | null>(null);
+
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = isScanning ? circumference * 0.25 : circumference - (score / 100) * circumference;
+  const strokeDashoffset = isScanning ? circumference * 0.35 : circumference - (score / 100) * circumference;
 
   const metCount = conditions.filter((c) => c.met).length;
-  const isComplete = metCount >= 4;
-
-  const isNearClose = activeOrder && activeOrder.remainingSeconds <= 10;
-  const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice >= activeOrder.entryPrice : currentPrice <= activeOrder.entryPrice) : true;
-
-  const handleScanClick = () => {
-    setIsScanning(true);
-    onScanNow();
-    setTimeout(() => {
-      setIsScanning(false);
-    }, 2000);
-  };
 
   const isJPY = pair.includes('JPY');
   const decimals = isJPY ? 3 : 5;
 
+  const isNearClose = activeOrder && activeOrder.remainingSeconds <= 10;
+  const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice >= activeOrder.entryPrice : currentPrice <= activeOrder.entryPrice) : true;
+
+  const getShortName = (id: number, name: string) => {
+    switch (id) {
+      case 1: return '1. Momentum EMA 9/21';
+      case 2: return '2. Volatilidad Bollinger';
+      case 3: return '3. Agotamiento RSI 7';
+      case 4: return '4. Giro Estocástico';
+      case 5: return '5. Acción del Precio';
+      default: return name;
+    }
+  };
+
   return (
-    <div className="w-full lg:w-[400px] flex flex-col gap-4">
-      {/* Quick Execution Box (Caja de Ejecución Rápida) */}
+    <div className="w-full lg:w-[420px] flex flex-col gap-4">
+      {/* Quick Execution Box */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">Caja de Ejecución Rápida</h3>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-gray-400 font-mono">Modo Auto</span>
-            <button
-              type="button"
-              onClick={() => onToggleAutoMode(!autoMode)}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${autoMode ? 'bg-cyan-500' : 'bg-gray-700'}`}
-            >
-              <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${autoMode ? 'translate-x-5' : 'translate-x-1'}`} />
-            </button>
-          </div>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Manual 100%</span>
         </div>
 
         {/* Expiration Selector */}
@@ -102,27 +96,29 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Glowing Scan & Generate Button */}
+        {/* Scan & Generate Button */}
         <button
-          onClick={handleScanClick}
+          onClick={onScanNow}
           disabled={isScanning || newsShieldActive}
           className={`w-full py-3.5 rounded-xl font-mono font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
             newsShieldActive
               ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
-              : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60 animate-pulse'
+              : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60'
           }`}
         >
           <Play className="w-4 h-4 fill-current" />
-          {isScanning ? 'ESCANEANDO MERCADO (12s API)...' : 'ESCANEAR Y GENERAR SEÑAL AHORA'}
+          {isScanning ? 'ESCANEANDO CRITERIOS...' : 'ESCANEAR Y GENERAR SEÑAL AHORA'}
         </button>
+
+        {scanStatusMessage && (
+          <div className="p-2.5 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-amber-300">
+            {scanStatusMessage}
+          </div>
+        )}
       </div>
 
-      {/* Signal Core Card */}
+      {/* Probability Core / Active Trade Box (Unified per Rule 3) */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
-        {isComplete && !newsShieldActive && (
-          <div className="absolute inset-0 bg-cyan-500/5 animate-pulse pointer-events-none" />
-        )}
-
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
@@ -138,126 +134,140 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         </div>
 
         {newsShieldActive && (
-          <div className="w-full mb-4 rounded-lg bg-amber-500/10 border border-amber-500/40 p-3 flex items-center gap-2.5 text-amber-400 text-xs font-mono animate-pulse">
+          <div className="w-full mb-4 rounded-lg bg-amber-500/10 border border-amber-500/40 p-3 flex items-center gap-2.5 text-amber-400 text-xs font-mono">
             <ShieldAlert className="w-5 h-5 shrink-0" />
             <div>
-              <strong>BLOQUEADO POR NOTICIA DE ALTO IMPACTO</strong>
+              <strong>BLOQUEADO POR NOTICIA</strong>
               <p className="text-[10px] text-amber-300/80 mt-0.5">Escudo Anti-Noticias activo manualmente.</p>
             </div>
           </div>
         )}
 
-        {/* Circular SVG Progress Ring */}
-        <div className="relative flex items-center justify-center my-3">
-          <svg className="w-40 h-40 transform -rotate-90">
-            <circle
-              cx="80"
-              cy="80"
-              r={radius}
-              stroke="#1E222D"
-              strokeWidth="12"
-              fill="transparent"
-            />
-            <circle
-              cx="80"
-              cy="80"
-              r={radius}
-              stroke={isScanning ? '#06B6D4' : isComplete && !newsShieldActive ? '#10B981' : '#06B6D4'}
-              strokeWidth="12"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
-              strokeLinecap="round"
-              fill="transparent"
-              className="transition-all duration-500 ease-out"
-            />
-          </svg>
-          <div className="absolute flex flex-col items-center justify-center text-center font-mono">
-            <span className="text-3xl font-extrabold text-white tracking-tight">{isScanning ? '98%' : `${Math.round(score)}%`}</span>
-            <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Analizando...' : `${metCount} / 5 Reglas`}</span>
-          </div>
-        </div>
-
-        {/* Signal Direction Badge */}
-        <div className="w-full mt-2">
-          {isComplete && !newsShieldActive ? (
-            <div className={`p-3 rounded-lg border flex items-center justify-between font-mono animate-bounce ${
-              direction === 'CALL' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+        {/* If Active Order: Show Active Trade Card & Conditional Martingale Inside This Box (Rule 3) */}
+        {activeOrder ? (
+          <div className="w-full flex flex-col gap-4 font-mono">
+            <div className={`p-4 rounded-xl border flex flex-col gap-3 ${
+              activeOrder.direction === 'CALL' ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-rose-500/10 border-rose-500/40 text-rose-300'
             }`}>
-              <div className="flex items-center gap-2 font-bold text-sm">
-                {direction === 'CALL' ? <TrendingUp className="w-5 h-5" /> : <TrendingDown className="w-5 h-5" />}
-                SEÑAL BINARIA: {direction === 'CALL' ? 'COMPRA (CALL)' : 'VENTA (PUT)'}
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-gray-300 uppercase tracking-wider">{activeOrder.pair} · {activeOrder.timeframe}</span>
+                <span className="px-2 py-0.5 rounded bg-[#0B0E14] text-xs font-bold text-white border border-current">
+                  {activeOrder.remainingSeconds}s RESTANTES
+                </span>
               </div>
-              <span className="text-xs bg-[#0B0E14] px-2 py-1 rounded border border-current">
-                {pair} · {selectedExpiration}
-              </span>
-            </div>
-          ) : (
-            <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-400">
-              Esperando configuración óptima de scalping (1M-5M)...
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 5 Conditions Checklist */}
-      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
-        <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>Reglas Binarias (Scalping)</span>
-          <span className="text-cyan-400">{metCount}/5 Criterios</span>
-        </h4>
-
-        <div className="space-y-2.5">
-          {conditions.map((cond) => (
-            <div
-              key={cond.id}
-              className={`p-3 rounded-lg border transition ${
-                cond.met ? 'bg-emerald-500/5 border-emerald-500/30' : 'bg-[#0B0E14] border-[#1E222D]'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2">
-                  {cond.met ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <Clock className="w-4 h-4 text-gray-500 shrink-0 mt-0.5 animate-spin" />
-                  )}
-                  <div>
-                    <h5 className="text-xs font-bold text-white font-mono">{cond.name}</h5>
-                    <p className="text-[11px] text-gray-400 mt-0.5">{cond.description}</p>
-                  </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-2xl font-black">
+                  {activeOrder.direction === 'CALL' ? <TrendingUp className="w-7 h-7 text-emerald-400" /> : <TrendingDown className="w-7 h-7 text-rose-400" />}
+                  <span>{activeOrder.direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}</span>
                 </div>
               </div>
-              <div className="mt-2 text-[10px] font-mono text-cyan-400/90 bg-[#131722] px-2 py-1 rounded border border-[#1E222D]">
-                {cond.detail}
+              <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-current/20">
+                <div>
+                  <span className="text-gray-400 block text-[10px]">PRECIO ENTRADA</span>
+                  <strong className="text-white text-sm">{activeOrder.entryPrice.toFixed(decimals)}</strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[10px]">PRECIO ACTUAL</span>
+                  <strong className={`text-sm ${isWinning ? 'text-emerald-400' : 'text-rose-400'}`}>{currentPrice.toFixed(decimals)}</strong>
+                </div>
               </div>
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* 10-Second Rescue Smart Monitor (Martingale) */}
-      {activeOrder && isNearClose && (
-        <div className={`p-4 rounded-xl border font-mono shadow-2xl animate-pulse ${
-          isWinning
-            ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-200'
-            : 'bg-amber-500/20 border-amber-500/60 text-amber-200'
-        }`}>
-          <div className="flex items-center gap-2 font-bold text-xs">
-            <Clock className="w-4 h-4 animate-spin" />
-            <span>MONITOR 10 SEGUNDOS (MARTINGALA)</span>
-          </div>
-          <div className="mt-2 text-xs">
-            {isWinning ? (
-              <p className="font-bold">🟢 OPERACIÓN EN GANANCIA — MANTENER HASTA EL CIERRE</p>
-            ) : (
-              <div>
-                <p className="font-bold text-amber-300">⚠️ EN PÉRDIDA: PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</p>
-                <p className="text-[10px] text-gray-300 mt-1">Rebote en zona extrema confirmado. Coeficiente óptimo: 2.2x</p>
+            {/* Conditional Martingale Monitor (Only if losing and <= 10s) */}
+            {isNearClose && !isWinning && (
+              <div className="p-3 rounded-xl bg-amber-500/20 border border-amber-500/60 text-amber-200 text-xs animate-pulse">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span>⚠️ EN PÉRDIDA: PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
+                </div>
+                <p className="text-[10px] text-gray-300 mt-1">Rebote en zona extrema confirmado. Coeficiente: 2.2x</p>
               </div>
             )}
           </div>
+        ) : (
+          <>
+            {/* Circular Progress Ring in Idle / Scan State */}
+            <div className="relative flex items-center justify-center my-3">
+              <svg className="w-40 h-40 transform -rotate-90">
+                <circle
+                  cx="80"
+                  cy="80"
+                  r={radius}
+                  stroke="#1E222D"
+                  strokeWidth="12"
+                  fill="transparent"
+                />
+                <circle
+                  cx="80"
+                  cy="80"
+                  r={radius}
+                  stroke={isScanning ? '#06B6D4' : metCount >= 4 ? '#10B981' : '#06B6D4'}
+                  strokeWidth="12"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="transparent"
+                  className="transition-all duration-500 ease-out"
+                />
+              </svg>
+              <div className="absolute flex flex-col items-center justify-center text-center font-mono">
+                <span className="text-3xl font-extrabold text-white tracking-tight">{isScanning ? '100%' : `${Math.round(score)}%`}</span>
+                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Escaneando...' : `${metCount} / 5 Reglas`}</span>
+              </div>
+            </div>
+
+            <div className="w-full mt-2">
+              <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-400">
+                {score > 0 ? `Señal lista: ${direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}` : 'Sistema en reposo. Pulsa escanear para analizar.'}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Compact Accordion Binary Rules (Rule 4) */}
+      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
+        <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
+          <span>Reglas Binarias (Compactas)</span>
+          <span className="text-cyan-400">{metCount}/5 OK</span>
+        </h4>
+
+        <div className="space-y-2">
+          {conditions.map((cond) => {
+            const isExpanded = expandedRuleId === cond.id;
+            return (
+              <div
+                key={cond.id}
+                className="rounded-lg border border-[#1E222D] bg-[#0B0E14] overflow-hidden transition"
+              >
+                <button
+                  onClick={() => setExpandedRuleId(isExpanded ? null : cond.id)}
+                  className="w-full p-2.5 flex items-center justify-between text-left hover:bg-[#1E222D]/30 transition font-mono text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    {cond.met ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Clock className="w-4 h-4 text-gray-500 shrink-0" />
+                    )}
+                    <span className="font-bold text-white">{getShortName(cond.id, cond.name)}</span>
+                  </div>
+                  {isExpanded ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                </button>
+
+                {isExpanded && (
+                  <div className="px-3 pb-3 pt-1 border-t border-[#1E222D] text-[11px] font-mono text-cyan-300 bg-[#131722]/50 space-y-1">
+                    <p className="text-gray-300">{cond.description}</p>
+                    <div className="p-1.5 rounded bg-[#0B0E14] border border-[#1E222D] text-cyan-400">
+                      {cond.detail}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      )}
+      </div>
     </div>
   );
 };
