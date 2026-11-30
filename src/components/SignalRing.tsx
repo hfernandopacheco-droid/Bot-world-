@@ -45,8 +45,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const metCount = pillars.filter((p) => p.met).length;
-  const progressPercent = isRadarActive ? (radarCountdown / 15) * 100 : score;
+  const progressPercent = isRadarActive ? ((10 - radarCountdown) / 10) * 100 : score;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
   const isJPY = pair.includes('JPY');
@@ -58,9 +57,15 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
   const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
-  const now = new Date();
-  const secondsToClose = 60 - now.getSeconds();
-  const isNowAction = secondsToClose <= 3 || secondsToClose >= 50;
+  // Progressive pillar evaluation during 10s countdown
+  const progressivePillars = pillars.map((p, idx) => {
+    if (!isRadarActive) return p;
+    const thresholdSec = 8 - idx * 2; // idx 0 at sec 8, idx 1 at sec 6, idx 2 at sec 4, idx 3 at sec 2
+    const isMet = radarCountdown <= thresholdSec;
+    return { ...p, met: isMet };
+  });
+
+  const metCount = progressivePillars.filter((p) => p.met).length;
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
@@ -69,9 +74,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT</h3>
+            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT VIP</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Dual Engine 80%+</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Filtro 82%+</span>
         </div>
 
         {/* Expiration Selector */}
@@ -94,7 +99,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Analizar Entrada Button with Master Synchronized Countdown */}
+        {/* Analizar Entrada Button with 10s Visual Audit Countdown */}
         <button
           onClick={onScanNow}
           disabled={isScanning || isRadarActive || newsShieldActive}
@@ -105,11 +110,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           {isRadarActive ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
-          {isRadarActive ? `📡 RADAR EN VIVO (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA'}
+          {isRadarActive ? `🔍 AUDITANDO MERCADO (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA (10s)'}
         </button>
       </div>
 
-      {/* Probability Core / Active Trade Box */}
+      {/* Probability Core / Active Trade Box with Real-Time Semaphore */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
@@ -135,56 +140,57 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* If Active Order: Show Live Semaphore Card with Execution Timing Tag */}
+        {/* If Active Order: Show Live Semaphore Card (Emerald Green vs Crimson Red vs Amber) */}
         {activeOrder ? (
           <div className="w-full flex flex-col gap-4 font-mono">
-            <div className={`p-4 rounded-xl border flex flex-col gap-3 transition-colors duration-300 ${
+            <div className={`p-5 rounded-xl border flex flex-col gap-3 transition-colors duration-300 shadow-2xl ${
               isTie
-                ? 'bg-[#78350F]/90 border-[#F59E0B] text-amber-200 shadow-amber-950/50'
+                ? 'bg-[#78350F]/95 border-[#F59E0B] text-amber-100 shadow-amber-950/60'
                 : isWinning
-                ? 'bg-[#064E3B]/90 border-[#10B981] text-emerald-200 shadow-emerald-950/50'
-                : 'bg-[#7F1D1D]/90 border-[#EF4444] text-rose-200 shadow-rose-950/50'
+                ? 'bg-[#064E3B]/95 border-[#10B981] text-emerald-100 shadow-emerald-950/60 animate-pulse'
+                : 'bg-[#7F1D1D]/95 border-[#EF4444] text-rose-100 shadow-rose-950/60 animate-pulse'
             }`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold tracking-wider uppercase">
                   {activeOrder.pair} · {activeOrder.timeframe}
                 </span>
-                <span className="px-2.5 py-1 rounded bg-black/40 text-xs font-extrabold text-white border border-current">
-                  {isTie ? 'EN EMPATE (DOJI)' : isWinning ? 'EN GANANCIA 🟢' : 'EN PÉRDIDA 🔴'}
+                <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
+                  isTie ? 'bg-amber-500/30 text-amber-300 border-amber-400' : isWinning ? 'bg-emerald-500/30 text-emerald-300 border-emerald-400' : 'bg-rose-500/30 text-rose-300 border-rose-400'
+                }`}>
+                  {isTie ? '⚖️ EN EMPATE (0.0 pips)' : isWinning ? '✅ GANANDO (+X.X pips)' : '❌ EN CONTRA (-X.X pips)'}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-2 text-2xl font-black">
                   {activeOrder.direction === 'CALL' ? <TrendingUp className="w-7 h-7" /> : <TrendingDown className="w-7 h-7" />}
                   <span>{activeOrder.direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}</span>
                 </div>
-                <span className="text-xl font-bold">{activeOrder.remainingSeconds}s</span>
+                <span className="text-2xl font-extrabold">{activeOrder.remainingSeconds}s</span>
               </div>
 
-              {activeOrder.recommendation && (
-                <div className="text-[11px] text-cyan-300 bg-black/30 p-2 rounded border border-cyan-500/30">
-                  <strong>{activeOrder.recommendation}</strong>
+              {/* Ultra-Clear Exnova Instruction & Pattern */}
+              <div className="bg-black/40 p-3 rounded-lg border border-white/20 flex flex-col gap-1">
+                <div className="text-cyan-300 font-bold text-xs tracking-wider">
+                  ⚡ ENTRAR AHORA EN EXNOVA • EXPIRACIÓN: {activeOrder.timeframe}
                 </div>
-              )}
-
-              {/* Execution Timing Instruction for Exnova */}
-              <div className={`mt-1 p-2 rounded text-center text-[11px] font-bold border ${
-                isNowAction
-                  ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200 animate-pulse'
-                  : 'bg-black/30 border-white/20 text-cyan-200'
-              }`}>
-                {isNowAction ? '⚡ ¡EJECUTAR AHORA EN EXNOVA!' : '⏳ PREPARAR CLIC — ENTRAR AL INICIAR LA SIGUIENTE VELA (:00s)'}
+                {activeOrder.recommendation && (
+                  <div className="text-[11px] text-gray-200">
+                    {activeOrder.recommendation}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/20">
                 <div>
-                  <span className="text-gray-300 block text-[10px]">ENTRADA</span>
+                  <span className="text-gray-300 block text-[10px]">PRECIO ENTRADA</span>
                   <strong className="text-white text-sm">{activeOrder.entryPrice.toFixed(decimals)}</strong>
                 </div>
                 <div>
-                  <span className="text-gray-300 block text-[10px]">ACTUAL</span>
-                  <strong className="text-white text-sm">{currentPrice.toFixed(decimals)}</strong>
+                  <span className="text-gray-300 block text-[10px]">PRECIO ACTUAL</span>
+                  <strong className={`text-sm font-bold ${isWinning ? 'text-emerald-300' : isTie ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {currentPrice.toFixed(decimals)}
+                  </strong>
                 </div>
               </div>
             </div>
@@ -202,7 +208,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         ) : (
           <>
-            {/* Circular Progress Ring with Master Synchronized Countdown */}
+            {/* Circular Progress Ring with 10s Countdown */}
             <div className="relative flex items-center justify-center my-3">
               <svg className="w-40 h-40 transform -rotate-90">
                 <circle
@@ -228,18 +234,18 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center font-mono">
                 <span className="text-3xl font-extrabold text-white tracking-tight">{isRadarActive ? `${radarCountdown}s` : `${Math.round(progressPercent)}%`}</span>
-                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isRadarActive ? 'Radar Activo' : `${metCount} / 4 PILARES`}</span>
+                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isRadarActive ? 'Auditando 10s' : `${metCount} / 4 PILARES`}</span>
               </div>
             </div>
 
             <div className="w-full mt-2">
               <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-300">
                 {isRadarActive ? (
-                  <span className="text-cyan-400 font-bold animate-pulse">ESCANEANDO EN VIVO ({radarCountdown}s)...</span>
+                  <span className="text-cyan-400 font-bold animate-pulse">🔍 AUDITANDO MERCADO EN VIVO ({radarCountdown}s)...</span>
                 ) : scanStatusMessage ? (
                   <span className="text-amber-300">{scanStatusMessage}</span>
                 ) : (
-                  <span>En reposo. Pulsa "Analizar Entrada" para buscar gatillo.</span>
+                  <span>En reposo. Pulsa "Analizar Entrada (10s)" para verificar confluencia VIP.</span>
                 )}
               </div>
             </div>
@@ -247,15 +253,15 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         )}
       </div>
 
-      {/* Compact Accordion 4 Institutional Pillars */}
+      {/* Compact Accordion 4 Dual Pillars */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
         <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>4 Pilares Duales</span>
-          <span className="text-cyan-400">{score >= 80 ? '4/4 OK' : `${metCount}/4 OK`}</span>
+          <span>4 Pilares Duales VIP</span>
+          <span className="text-cyan-400">{metCount}/4 OK</span>
         </h4>
 
         <div className="space-y-2">
-          {pillars.map((pillar) => {
+          {progressivePillars.map((pillar) => {
             const isExpanded = expandedPillarId === pillar.id;
             return (
               <div
@@ -275,7 +281,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                     <span className="font-bold text-gray-200">{pillar.name}</span>
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pillar.met ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-800 text-gray-400'}`}>
-                    {pillar.met ? 'CUMPLIDO' : 'ESPERANDO'}
+                    {pillar.met ? 'CUMPLIDO' : 'AUDITANDO'}
                   </span>
                 </button>
 

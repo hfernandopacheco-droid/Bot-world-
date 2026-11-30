@@ -50,19 +50,18 @@ export default function App() {
   const [scanStatusMessage, setScanStatusMessage] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [isRadarActive, setIsRadarActive] = useState<boolean>(false);
-  const [radarCountdown, setRadarCountdown] = useState<number>(15);
+  const [radarCountdown, setRadarCountdown] = useState<number>(10);
 
   const [scannedScore, setScannedScore] = useState<number>(0);
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
   const [scannedPillars, setScannedPillars] = useState<PillarCondition[]>([]);
 
-  // Multi-Pair Background Radar State (Módulo 1 & 2)
-  const [radarState, setRadarState] = useState<'SCANNING' | 'PRE_ALERT' | 'CONFIRMED'>('SCANNING');
+  // Multi-Pair Background Radar State (Clean top display without CALL/PUT)
   const [radarAsset, setRadarAsset] = useState<ForexPair>('EUR/USD');
   const [radarScoreMap, setRadarScoreMap] = useState<Record<string, number>>({});
   const [assetQueueIndex, setAssetQueueIndex] = useState<number>(0);
 
-  // In-memory cache for instant shared memory (Rule 4)
+  // In-memory cache for instant shared memory
   const marketCacheRef = useRef<Record<string, { candles: Candle[]; timestamp: number }>>({});
 
   // Trend strength detector state
@@ -126,7 +125,6 @@ export default function App() {
       return;
     }
 
-    // Check shared memory cache (15s cache)
     const cached = marketCacheRef.current[targetPair];
     if (cached && Date.now() - cached.timestamp < 15000) {
       setCandles(cached.candles);
@@ -176,7 +174,7 @@ export default function App() {
     fetchMarketData(selectedPair);
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
-  // MÓDULO 1: Background Multi-Pair Rotating Radar (1 asset every 12s, max 5 req/min, weekend crypto filter)
+  // MÓDULO 1: Background Multi-Pair Rotating Radar (Clean display without direction)
   useEffect(() => {
     if (!apiKey.trim()) return;
 
@@ -203,25 +201,13 @@ export default function App() {
             volume: parseFloat(v.volume || '100'),
           }));
 
-          // Save in cache
           marketCacheRef.current[targetAsset] = { candles: pairCandles, timestamp: Date.now() };
 
           const ind = calculateIndicators(pairCandles);
           const evaluation = evaluatePillars(ind, pairCandles, undefined, targetAsset);
-          const metCount = evaluation.pillars.filter((p) => p.met).length;
 
           setRadarScoreMap((prev) => ({ ...prev, [targetAsset]: evaluation.score }));
-
-          if (evaluation.allMet) {
-            setRadarState('CONFIRMED');
-            setRadarAsset(targetAsset);
-          } else if (metCount >= 3) {
-            setRadarState('PRE_ALERT');
-            setRadarAsset(targetAsset);
-          } else if (radarState !== 'CONFIRMED' && radarState !== 'PRE_ALERT') {
-            setRadarState('SCANNING');
-            setRadarAsset(targetAsset);
-          }
+          setRadarAsset(targetAsset);
         }
       } catch {
         // ignore background transient limits
@@ -229,13 +215,13 @@ export default function App() {
     }, 12000);
 
     return () => clearInterval(radarTimer);
-  }, [apiKey, assetQueueIndex, selectedTimeframe, radarState]);
+  }, [apiKey, assetQueueIndex, selectedTimeframe]);
 
-  // Trigger Signal Order helper with correct expiration duration
-  const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[]) => {
+  // Trigger Signal Order helper
+  const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[], patternName: string, scoreVal: number) => {
     setIsScanning(false);
     setIsRadarActive(false);
-    setScannedScore(100);
+    setScannedScore(scoreVal);
     setScannedDirection(dir);
     setScannedPillars(pils);
     setScanStatusMessage(null);
@@ -255,54 +241,52 @@ export default function App() {
       status: 'ACTIVE',
       remainingSeconds: durationSeconds,
       totalSeconds: durationSeconds,
+      recommendation: `Patrón VIP: ${patternName}`,
     };
     setActiveOrder(newOrder);
   };
 
-  // Active Radar Mode (15 Seconds) with pure frontend interval (Rule 3 & 4)
+  // 10-Second Visual Scan Audit (Mandatory 10s countdown before signal emission)
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setScannedScore(0);
     setScannedPillars([]);
     setScanStatusMessage(null);
 
-    // Use instant cache if available
     await fetchMarketData(selectedPair);
 
     setIsRadarActive(true);
-    setRadarCountdown(15);
+    setRadarCountdown(10);
 
-    let countdown = 15;
+    let countdown = 10;
     const radarInterval = setInterval(() => {
       countdown -= 1;
       setRadarCountdown(countdown);
 
-      const liveInd = calculateIndicators(candlesRef.current);
-      const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current, selectedPair);
-
-      setScannedPillars(liveEval.pillars);
-      setScannedScore(liveEval.score);
-
-      if (liveEval.allMet) {
-        clearInterval(radarInterval);
-        triggerOrder(liveEval.direction, liveEval.pillars);
-        return;
-      }
-
       if (countdown <= 0) {
         clearInterval(radarInterval);
         setIsRadarActive(false);
-        setScannedScore(0);
-        setScannedPillars([]);
-        setScanStatusMessage('Sin gatillo confirmado en esta vela. Espera el siguiente cierre.');
-        setTimeout(() => {
-          setScanStatusMessage(null);
-        }, 5000);
+
+        const liveInd = calculateIndicators(candlesRef.current);
+        const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current, selectedPair);
+
+        setScannedPillars(liveEval.pillars);
+        setScannedScore(liveEval.score);
+        setScannedDirection(liveEval.direction);
+
+        if (liveEval.allMet && liveEval.score >= 82) {
+          triggerOrder(liveEval.direction, liveEval.pillars, liveEval.patternName, liveEval.score);
+        } else {
+          setScanStatusMessage('Mercado sin confluencia VIP (<82%). Espera el siguiente impulso.');
+          setTimeout(() => {
+            setScanStatusMessage(null);
+          }, 5000);
+        }
       }
     }, 1000);
   };
 
-  // Active Order Timer & Evaluation
+  // Active Order Timer & Real-time Live Price Updates (every 2s)
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -334,7 +318,7 @@ export default function App() {
             entryPrice: prev.entryPrice,
             closePrice: finalPrice,
             result: resultRes,
-            recommendation: resultRes === 'GANADA G0' ? 'Ejecución perfecta G0' : resultRes === 'GANADA G1' ? 'Rescate exitoso Martingala G1' : 'Ruptura estructural imprevista',
+            recommendation: prev.recommendation || 'Operación VIP Cerrada',
           };
 
           setHistory((h) => [newRecord, ...h]);
@@ -390,7 +374,6 @@ export default function App() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenBacktest={() => setIsBacktestOpen(true)}
         pairStrengths={pairStrengths}
-        radarState={radarState}
         radarAsset={radarAsset}
         radarScoreMap={radarScoreMap}
         onSelectRadarAsset={handleSelectRadarAsset}
@@ -408,10 +391,10 @@ export default function App() {
         <SignalRing
           score={scannedScore}
           pillars={scannedPillars.length > 0 ? scannedPillars : [
-            { id: 1, name: 'Pilar 1 — Estructura y Tendencia (EMA 20/50)', description: '', met: false, detail: '' },
-            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger + Filtro Ruido)', description: '', met: false, detail: '' },
-            { id: 3, name: 'Pilar 3 — Fuerza y Giro (RSI 7 + Estocástico)', description: '', met: false, detail: '' },
-            { id: 4, name: 'Pilar 4 — Gatillo de Vela (Acción Precio)', description: '', met: false, detail: '' },
+            { id: 1, name: '1. Estructura EMA 9/21', description: '', met: false, detail: '' },
+            { id: 2, name: '2. Nivel Bollinger / Retroceso', description: '', met: false, detail: '' },
+            { id: 3, name: '3. Fuerza RSI 7', description: '', met: false, detail: '' },
+            { id: 4, name: '4. Patrón Acción de Precio', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
           activeOrder={activeOrder}
