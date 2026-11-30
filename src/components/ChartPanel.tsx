@@ -81,9 +81,9 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ pair, timeframe, activeO
           save_image: false,
           container_id: containerId,
           studies: [
-            'Moving Average@tv-basicstudies',
-            'Moving Average@tv-basicstudies',
-            'BollingerBands@tv-basicstudies'
+            'MASimple@tv-basicstudies',
+            'MASimple@tv-basicstudies',
+            'BB@tv-basicstudies'
           ]
         });
       }

@@ -332,6 +332,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                   {auditResult.direction === 'CALL' ? '↗ SUBE (CALL)' : '↘ BAJA (PUT)'}
                 </strong>
               </div>
+              <div className="py-1 px-2.5 rounded bg-cyan-950/60 border border-cyan-500/40 text-cyan-300 text-center font-bold text-[11px]">
+                {auditResult.patternName === 'REBOTE PIN BAR BOLLINGER' ? '🎯 PATRÓN: REBOTE PIN BAR BOLLINGER' : '⚡ PATRÓN: ENVOLVENTE INSTITUCIONAL'}
+              </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-400">PROBABILIDAD REAL:</span>
                 <strong className="text-cyan-300 text-sm">{auditResult.probability}% (ALTA PRECISIÓN)</strong>

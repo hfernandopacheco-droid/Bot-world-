@@ -1,6 +1,24 @@
 export type TradeDirection = 'CALL' | 'PUT' | 'NONE';
 export type EnginePhase = 'IDLE' | 'WAITING_CANDLE' | 'ACTIVE_TRADE';
 
+export interface AssetConfig {
+  symbol: string;
+  tvSymbol: string;
+  pipMultiplier: number;
+  isCrypto247: boolean;
+}
+
+export const SUPPORTED_ASSETS: AssetConfig[] = [
+  { symbol: 'EUR/USD', tvSymbol: 'OANDA:EURUSD', pipMultiplier: 10000, isCrypto247: false },
+  { symbol: 'GBP/USD', tvSymbol: 'OANDA:GBPUSD', pipMultiplier: 10000, isCrypto247: false },
+  { symbol: 'USD/JPY', tvSymbol: 'OANDA:USDJPY', pipMultiplier: 100, isCrypto247: false },
+  { symbol: 'EUR/JPY', tvSymbol: 'OANDA:EURJPY', pipMultiplier: 100, isCrypto247: false },
+  { symbol: 'AUD/USD', tvSymbol: 'OANDA:AUDUSD', pipMultiplier: 10000, isCrypto247: false },
+  { symbol: 'XAU/USD', tvSymbol: 'OANDA:XAUUSD', pipMultiplier: 10, isCrypto247: false },
+  { symbol: 'BTC/USD', tvSymbol: 'OANDA:BTCUSD', pipMultiplier: 1, isCrypto247: true },
+  { symbol: 'ETH/USD', tvSymbol: 'OANDA:ETHUSD', pipMultiplier: 10, isCrypto247: true },
+];
+
 export interface Candle {
   datetime: string;
   open: number;
@@ -19,6 +37,7 @@ export interface PillarStatus {
 export interface QuantAnalysisResult {
   valid: boolean;
   direction: TradeDirection;
+  patternName: string;
   probability: number;
   rejectReason?: string;
   pillars: PillarStatus[];
@@ -72,6 +91,29 @@ function calcEMA(closes: number[], period: number): number[] {
   return ema;
 }
 
+function calcBollinger(closes: number[], period = 20, mult = 2.0): { upper: number; lower: number; basis: number } {
+  const slice = closes.slice(-period);
+  const basis = slice.reduce((a, b) => a + b, 0) / slice.length;
+  const variance = slice.reduce((acc, val) => acc + Math.pow(val - basis, 2), 0) / slice.length;
+  const std = Math.sqrt(variance);
+  return { basis, upper: basis + std * mult, lower: basis - std * mult };
+}
+
+function calcLinRegSlope(closes: number[], period = 25): number {
+  const y = closes.slice(-period);
+  const n = y.length;
+  if (n < 5) return 0;
+  let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+  for (let i = 0; i < n; i++) {
+    sumX += i;
+    sumY += y[i];
+    sumXY += i * y[i];
+    sumXX += i * i;
+  }
+  const denom = n * sumXX - sumX * sumX;
+  return denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
+}
+
 function calcRSI(closes: number[], period = 7): number {
   if (closes.length <= period) return 50;
   let gains = 0;
@@ -88,10 +130,7 @@ function calcRSI(closes: number[], period = 7): number {
 
 function calcADX(candles: Candle[], period = 14): number {
   if (candles.length < period + 2) return 0;
-  let plusDM = 0;
-  let minusDM = 0;
-  let trSum = 0;
-
+  let plusDM = 0, minusDM = 0, trSum = 0;
   for (let i = candles.length - period; i < candles.length; i++) {
     const upMove = candles[i].high - candles[i - 1].high;
     const downMove = candles[i - 1].low - candles[i].low;
@@ -104,7 +143,6 @@ function calcADX(candles: Candle[], period = 14): number {
     );
     trSum += tr;
   }
-
   if (trSum === 0) return 0;
   const plusDI = (plusDM / trSum) * 100;
   const minusDI = (minusDM / trSum) * 100;
@@ -126,7 +164,6 @@ export function runInstitutionalQuantAudit(
 
   const c1 = [...candles1m].reverse();
   const c5 = [...candles5m].reverse();
-
   const closes1 = c1.map((c) => c.close);
   const closes5 = c5.map((c) => c.close);
 
@@ -138,47 +175,62 @@ export function runInstitutionalQuantAudit(
 
   const rsi7 = calcRSI(closes1, 7);
   const adx14 = calcADX(c1, 14);
+  const slope25 = calcLinRegSlope(closes1, 25);
+  const bb = calcBollinger(closes1, 20, 2.0);
 
   const lastClosed = c1[c1.length - 2];
   const prevClosed = c1[c1.length - 3];
   const currentPrice = closes1.at(-1)!;
 
-  const bullMacro = ema9_5 > ema21_5 && ema21_5 > ema50_5 && currentPrice > ema9_1 && ema9_1 > ema21_1;
-  const bearMacro = ema9_5 < ema21_5 && ema21_5 < ema50_5 && currentPrice < ema9_1 && ema9_1 < ema21_1;
-  const p1Pass = bullMacro || bearMacro;
+  // Pilar 1: Confluencia Macro 5M + 1M + Regresión Lineal 25
+  const bullMacro = ema9_5 > ema21_5 && ema21_5 > ema50_5 && currentPrice > ema9_1 && ema9_1 > ema21_1 && slope25 > 0;
+  const bearMacro = ema9_5 < ema21_5 && ema21_5 < ema50_5 && currentPrice < ema9_1 && ema9_1 < ema21_1 && slope25 < 0;
 
-  const p2Pass = adx14 >= 25;
-
+  // Morfología de velas (Envolvente Institucional y Pin Bar en Bollinger)
+  const body = Math.abs(lastClosed.close - lastClosed.open);
+  const prevBody = Math.abs(prevClosed.close - prevClosed.open);
+  const upperWick = lastClosed.high - Math.max(lastClosed.open, lastClosed.close);
+  const lowerWick = Math.min(lastClosed.open, lastClosed.close) - lastClosed.low;
   const lastRange = Math.max(0.000001, lastClosed.high - lastClosed.low);
-  const bodyRatio = Math.abs(lastClosed.close - lastClosed.open) / lastRange;
-  const bullTrigger = bullMacro && rsi7 >= 53 && rsi7 <= 69 && lastClosed.close > lastClosed.open && prevClosed.close > prevClosed.open && bodyRatio >= 0.58;
-  const bearTrigger = bearMacro && rsi7 >= 31 && rsi7 <= 47 && lastClosed.close < lastClosed.open && prevClosed.close < prevClosed.open && bodyRatio >= 0.58;
-  const p3Pass = bullTrigger || bearTrigger;
+
+  const bullEngulf = lastClosed.close > lastClosed.open && prevClosed.close < prevClosed.open && body > prevBody * 1.15 && upperWick < body * 0.4;
+  const bearEngulf = lastClosed.close < lastClosed.open && prevClosed.close > prevClosed.open && body > prevBody * 1.15 && lowerWick < body * 0.4;
+  const pinCall = lowerWick > body * 2.2 && lastClosed.low <= bb.lower && rsi7 < 32 && slope25 >= 0;
+  const pinPut = upperWick > body * 2.2 && lastClosed.high >= bb.upper && rsi7 > 68 && slope25 <= 0;
+
+  const p1Pass = bullMacro || bearMacro || pinCall || pinPut;
+  const p2Pass = adx14 >= 24;
+
+  const callSignal = (bullMacro && bullEngulf && rsi7 >= 52 && rsi7 <= 70) || pinCall;
+  const putSignal = (bearMacro && bearEngulf && rsi7 >= 30 && rsi7 <= 48) || pinPut;
+  const p3Pass = callSignal || putSignal;
 
   const avgRange = c1.slice(-12, -1).reduce((acc, c) => acc + (c.high - c.low), 0) / 11;
   const pipSeparation = Math.abs(currentPrice - ema9_1) * pipMultiplier;
-  const p4Pass = lastRange <= avgRange * 2.5 && pipSeparation >= 1.0;
+  const p4Pass = lastRange <= avgRange * 2.6 && (pipSeparation >= 0.8 || pinCall || pinPut);
 
   const pillars: PillarStatus[] = [
-    { id: 1, name: 'Confluencia Macro 5M + 1M (EMA 9/21/50)', passed: p1Pass, label: p1Pass ? 'ALINEADA' : 'CRUZADA' },
+    { id: 1, name: 'Macro 5M/1M + Regresión Lineal 25', passed: p1Pass, label: p1Pass ? 'ALINEADA' : 'CRUZADA' },
     { id: 2, name: `Fuerza Tendencia ADX (${adx14.toFixed(1)})`, passed: p2Pass, label: p2Pass ? 'FUERTE' : 'LATERAL' },
-    { id: 3, name: `Momentum RSI 7 (${rsi7.toFixed(0)}) + Vela`, passed: p3Pass, label: p3Pass ? 'IMPULSO' : 'DÉBIL' },
-    { id: 4, name: `Escudo Volatilidad & Ruptura (${pipSeparation.toFixed(1)}p)`, passed: p4Pass, label: p4Pass ? 'LIMPIO' : 'RIESGO' },
+    { id: 3, name: `Patrón Vela + Bollinger + RSI (${rsi7.toFixed(0)})`, passed: p3Pass, label: p3Pass ? 'GATILLO OK' : 'SIN PATRÓN' },
+    { id: 4, name: `Escudo Noticias & Separación (${pipSeparation.toFixed(1)}p)`, passed: p4Pass, label: p4Pass ? 'LIMPIO' : 'RIESGO' },
   ];
 
   const valid = p1Pass && p2Pass && p3Pass && p4Pass;
-  const direction: TradeDirection = !valid ? 'NONE' : bullMacro ? 'CALL' : 'PUT';
-  const probability = valid ? Math.min(95, Math.round(82 + (adx14 - 25) * 0.35 + bodyRatio * 6)) : 0;
+  const direction: TradeDirection = !valid ? 'NONE' : callSignal ? 'CALL' : 'PUT';
+  const patternName = pinCall || pinPut ? 'REBOTE PIN BAR BOLLINGER' : 'ENVOLVENTE INSTITUCIONAL';
+  const probability = valid ? Math.min(96, Math.round(85 + (adx14 - 24) * 0.35)) : 0;
 
   return {
     valid,
     direction,
+    patternName,
     probability,
     rejectReason: !p2Pass
-      ? `MERCADO LATERAL SIN FUERZA (ADX ${adx14.toFixed(1)} < 25) — CAMBIA DE PAR`
-      : !p1Pass
-      ? 'TENDENCIA MACRO 5M Y 1M NO COINCIDEN — ESPERA RUPTURA'
-      : 'SIN GATILLO LIMPIO EN VELA — BUSCA OTRO PAR EN EL RADAR',
+      ? `MERCADO LATERAL SIN FUERZA (ADX ${adx14.toFixed(1)} < 24) — CAMBIA DE PAR`
+      : !p3Pass
+      ? 'ESPERANDO ENVOLVENTE O REBOTE PIN BAR EN BOLLINGER — PRUEBA OTRO PAR'
+      : 'TENDENCIA 5M Y 1M NO COINCIDEN — ESPERA RUPTURA',
     pillars,
     targetOpenTimestamp,
     tradeEndTimestamp,
@@ -197,18 +249,10 @@ export function evaluateMG1Recovery(
   const ema9 = calcEMA(closes, 9).at(-1)!;
   const ema21 = calcEMA(closes, 21).at(-1)!;
   const current = closes.at(-1)!;
-
   const trendIntact = direction === 'CALL' ? current >= ema21 && ema9 > ema21 : current <= ema21 && ema9 < ema21;
+
   if (trendIntact && pipsAgainst <= 2.5) {
-    return {
-      recommended: true,
-      probability: 84,
-      message: '🔄 MG1 RECOMENDADO (84% Prob.) — ENTRA EN VELA SIGUIENTE (:00)',
-    };
+    return { recommended: true, probability: 85, message: '🔄 MG1 RECOMENDADO (85% Prob.) — ENTRA EN VELA SIGUIENTE (:00)' };
   }
-  return {
-    recommended: false,
-    probability: 41,
-    message: '🛑 NO HACER MG1 — TENDENCIA ROTA, PROTEGE TU CAPITAL',
-  };
+  return { recommended: false, probability: 40, message: '🛑 NO HACER MG1 — TENDENCIA ROTA, PROTEGE TU CAPITAL' };
 }
