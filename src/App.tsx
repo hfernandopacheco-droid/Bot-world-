@@ -247,6 +247,34 @@ export default function App() {
   const fetchMarketData = useCallback(async (targetPair: ForexPair = selectedPair) => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
+    const binanceSymbol = targetPair === 'BTC/USD' ? 'BTCUSDT' : targetPair === 'ETH/USD' ? 'ETHUSDT' : null;
+    if (binanceSymbol) {
+      try {
+        const binRes = await fetch(`https://api.binance.com/api/v3/klines?symbol=${binanceSymbol}&interval=${apiInterval === '1min' ? '1m' : '5m'}&limit=40`);
+        const binData = await binRes.json();
+        if (Array.isArray(binData) && binData.length > 0) {
+          setIsLive(true);
+          setApiNotice(null);
+          const rawValues = binData.map((k: any) => ({
+            time: k[0],
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[5] || '100'),
+          }));
+          marketCacheRef.current[targetPair] = { candles: rawValues, timestamp: Date.now() };
+          setCandles(rawValues);
+          if (rawValues.length > 0) {
+            setCurrentPrice(rawValues[rawValues.length - 1].close);
+          }
+          return;
+        }
+      } catch {
+        // fall through
+      }
+    }
+
     if (!apiKey.trim()) {
       setApiNotice('Ingresa tu API Key de Twelve Data en ⚙️ para datos reales.');
       setIsLive(false);

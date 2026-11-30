@@ -302,45 +302,61 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* State 0: IDLE */}
-        {enginePhase === 'IDLE' && (
-          <div className="w-full flex flex-col items-center py-6 gap-3">
-            <div className="text-4xl font-black text-white tracking-widest">00:00:00</div>
-            <button
-              onClick={handleStartAudit}
-              disabled={newsShieldActive || isAuditing}
-              className="text-xs text-cyan-300 font-extrabold uppercase tracking-wider bg-cyan-950/80 hover:bg-cyan-900 px-5 py-2.5 rounded-full border border-cyan-500/60 transition shadow-lg flex items-center gap-2 cursor-pointer animate-pulse"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>⚡ LISTO PARA ANALIZAR (HAZ CLIC AQUÍ)</span>
-            </button>
+        {/* State 0: IDLE / AUDITING / RESULT */}
+        {enginePhase === 'IDLE' && (() => {
+          const auditProgress = isAuditing ? Math.round(((10 - auditCountdown) / 10) * 100) : (auditResult ? 100 : 0);
+          const pillarsPassedCount = auditResult ? auditResult.pillars.filter(p => p.passed).length : (isAuditing ? Math.floor((auditProgress / 100) * 4) : 0);
 
-            {statusMessage && !auditResult && (
-              <div className="mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/40 text-amber-300 text-center text-xs w-full">
-                {statusMessage}
-              </div>
-            )}
-
-            {auditResult && !auditResult.valid && (
-              <div className="mt-3 p-4 rounded-xl bg-amber-500/15 border border-amber-500/60 flex flex-col gap-2.5 text-xs w-full text-center">
-                <div className="text-amber-300 font-bold">
-                  ⚖️ SEÑAL ABORTADA • {auditResult.rejectReason}
+          return (
+            <div className="w-full flex flex-col items-center py-4 gap-4">
+              {/* Radial Progress Circle */}
+              <div className="relative w-36 h-36 flex items-center justify-center">
+                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                  <circle cx="50" cy="50" r="42" stroke="#1E222D" strokeWidth="8" fill="transparent" />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="42"
+                    stroke="#06B6D4"
+                    strokeWidth="8"
+                    strokeDasharray={264}
+                    strokeDashoffset={264 - (264 * auditProgress) / 100}
+                    strokeLinecap="round"
+                    fill="transparent"
+                    className="transition-all duration-300"
+                  />
+                </svg>
+                <div className="absolute flex flex-col items-center justify-center text-center">
+                  <span className="text-3xl font-black text-cyan-300 font-mono">{auditProgress}%</span>
+                  <span className="text-[9px] text-gray-400 font-mono uppercase tracking-wider">{pillarsPassedCount} / 4 PILARES</span>
                 </div>
-                <p className="text-[11px] text-amber-200/80">
-                  Puntuación obtenida: <strong className="text-amber-300">{auditResult.score}%</strong> (Mínimo requerido: 72%).
-                </p>
-                {onSwitchToBestRadarAsset && (
-                  <button
-                    onClick={onSwitchToBestRadarAsset}
-                    className="w-full mt-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold rounded-lg uppercase tracking-wider transition shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    ⚡ CAMBIAR AL MEJOR PAR DEL RADAR
-                  </button>
-                )}
               </div>
-            )}
-          </div>
-        )}
+
+              <div className="text-xs text-center font-mono text-gray-300">
+                {isAuditing ? `🔍 Escaneando ${pair} • Sincronizando con Exnova (:00)...` : auditResult ? `🎯 ANÁLISIS COMPLETADO • ${auditResult.probability}% PROBABILIDAD` : `Pulsa arriba para iniciar análisis cuántico`}
+              </div>
+
+              {auditResult && (
+                <div className="w-full bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs mt-2">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                    <span className="text-gray-400">DIRECCIÓN DOMINANTE:</span>
+                    <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold' : 'text-rose-400 text-sm font-extrabold'}>
+                      {auditResult.direction === 'CALL' ? '↗ SUBE (CALL)' : '↘ BAJA (PUT)'}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">PATRÓN DETECTADO:</span>
+                    <strong className="text-cyan-300">{auditResult.patternName}</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
+                    <strong className="text-amber-300">{auditResult.expiryTimeExnova}</strong>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* State 1: WAITING_CANDLE */}
         {enginePhase === 'WAITING_CANDLE' && auditResult && (
