@@ -16,7 +16,7 @@ export default function App() {
   const [selectedExpiration, setSelectedExpiration] = useState<Timeframe>('1M');
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('exnova_twelve_apikey') || '');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false); // Default OFF
+  const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false);
   const [isLive, setIsLive] = useState<boolean>(false);
 
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -46,6 +46,10 @@ export default function App() {
 
   const [scanStatusMessage, setScanStatusMessage] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
+
+  const [scannedScore, setScannedScore] = useState<number>(0);
+  const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
+  const [scannedConditions, setScannedConditions] = useState<any[]>([]);
 
   // 30-day backtest mock data
   const [backtestDays] = useState<BacktestDay[]>(() => {
@@ -100,7 +104,7 @@ export default function App() {
     return generated;
   }, []);
 
-  // Fetch or simulate market data
+  // Fetch or simulate market data and reset score on timeframe/pair change
   const fetchMarketData = useCallback(async () => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
@@ -156,10 +160,13 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
 
-  // Initial fetch on mount or pair change
+  // Synchronize on pair or timeframe change (Reset to 0% rest)
   useEffect(() => {
+    setScannedScore(0);
+    setScannedConditions([]);
+    setScanStatusMessage(null);
     fetchMarketData();
-  }, [fetchMarketData]);
+  }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
   // Real-time tick fluctuation for realism
   useEffect(() => {
@@ -172,62 +179,71 @@ export default function App() {
     return () => clearInterval(tickInterval);
   }, [selectedPair]);
 
-  // Calculate technical indicators and score (only evaluate when triggered or reset to 0 otherwise)
-  const indicators = calculateIndicators(candles);
-  const evaluation = evaluateConditions(indicators, candles);
-
-  // If not scanning and no active order, keep score at 0 for manual-only rule (Rule 1)
-  const [scannedScore, setScannedScore] = useState<number>(0);
-  const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
-  const [scannedConditions, setScannedConditions] = useState(evaluation.conditions);
-
-  // Smart Scan Now Handler (Rule 2)
+  // Strict 5/5 Sequential Scan Handler (300ms transition per rule)
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setIsScanning(true);
-    setScanStatusMessage('Analizando velas de Twelve Data...');
+    setScanStatusMessage('Analizando velas en Twelve Data...');
+    setScannedScore(0);
+    setScannedConditions([]);
 
     await fetchMarketData();
 
-    setTimeout(() => {
-      const freshIndicators = calculateIndicators(candles);
-      const freshEval = evaluateConditions(freshIndicators, candles);
+    const freshIndicators = calculateIndicators(candles);
+    const freshEval = evaluateConditions(freshIndicators, candles);
 
-      setIsScanning(false);
-      // Require at least 4 out of 5 rules (80%+) to generate signal
-      if (freshEval.score >= 80) {
-        setScannedScore(freshEval.score);
-        setScannedDirection(freshEval.direction);
-        setScannedConditions(freshEval.conditions);
-        setScanStatusMessage(null);
+    // Sequential animation of rules 1 to 5 (300ms each)
+    let currentStep = 0;
+    const interval = setInterval(() => {
+      currentStep++;
+      const partialConditions = freshEval.conditions.map((c, idx) => ({
+        ...c,
+        met: idx < currentStep ? c.met : false,
+      }));
+      setScannedConditions(partialConditions);
+      setScannedScore((currentStep / 5) * 100);
 
-        if (soundEnabled) {
-          soundManager.playSignalReady();
+      if (currentStep >= 5) {
+        clearInterval(interval);
+        setIsScanning(false);
+
+        // Strict 5/5 Rule
+        if (freshEval.allMet) {
+          setScannedScore(100);
+          setScannedDirection(freshEval.direction);
+          setScannedConditions(freshEval.conditions);
+          setScanStatusMessage(null);
+
+          if (soundEnabled) {
+            soundManager.playSignalReady();
+          }
+
+          const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
+          const newOrder: SignalOrder = {
+            id: Math.random().toString(36).substr(2, 9),
+            timestamp: Date.now(),
+            pair: selectedPair,
+            timeframe: selectedExpiration,
+            direction: freshEval.direction,
+            entryPrice: currentPrice,
+            status: 'ACTIVE',
+            remainingSeconds: durationSeconds,
+            totalSeconds: durationSeconds,
+          };
+          setActiveOrder(newOrder);
+        } else {
+          setScannedScore(0);
+          setScanStatusMessage('⚠️ CONFLUENCIA INSUFICIENTE (4/5) — ESPERANDO RETROCESO ÓPTIMO');
+          setTimeout(() => {
+            setScanStatusMessage(null);
+            setScannedConditions([]);
+          }, 3000);
         }
-
-        // Trigger signal order
-        const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
-        const newOrder: SignalOrder = {
-          id: Math.random().toString(36).substr(2, 9),
-          timestamp: Date.now(),
-          pair: selectedPair,
-          timeframe: selectedExpiration,
-          direction: freshEval.direction,
-          entryPrice: currentPrice,
-          status: 'ACTIVE',
-          remainingSeconds: durationSeconds,
-          totalSeconds: durationSeconds,
-        };
-        setActiveOrder(newOrder);
-      } else {
-        setScannedScore(0);
-        setScannedConditions(freshEval.conditions);
-        setScanStatusMessage('Sin entrada óptima en este momento (Mercado lateral)');
       }
-    }, 2000);
+    }, 3000 / 5);
   };
 
-  // Active Order Timer & Evaluation (Rule 1: Reset to zero when finished)
+  // Active Order Timer & Evaluation (Automatic reset to 0% rest when finished)
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -270,8 +286,9 @@ export default function App() {
             return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
           });
 
-          // Reset score to 0 on finish per Rule 1
+          // Reset score to 0 on finish
           setScannedScore(0);
+          setScannedConditions([]);
           setScanStatusMessage(null);
           return null;
         }
@@ -310,10 +327,15 @@ export default function App() {
         />
         <SignalRing
           score={scannedScore}
-          conditions={scannedConditions}
+          conditions={scannedConditions.length > 0 ? scannedConditions : [
+            { id: 1, name: 'Tendencia Rápida (EMA 9 vs EMA 21)', description: '', met: false, detail: '' },
+            { id: 2, name: 'Retroceso a Zona de Valor', description: '', met: false, detail: '' },
+            { id: 3, name: 'Fuerza y Agotamiento (RSI 7)', description: '', met: false, detail: '' },
+            { id: 4, name: 'Giro de Momentum', description: '', met: false, detail: '' },
+            { id: 5, name: 'Gatillo de Acción del Precio', description: '', met: false, detail: '' },
+          ]}
           direction={scannedDirection}
           activeOrder={activeOrder}
-          onTriggerSignal={() => {}}
           newsShieldActive={newsShieldActive}
           soundEnabled={soundEnabled}
           onToggleSound={setSoundEnabled}

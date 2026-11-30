@@ -7,7 +7,6 @@ interface SignalRingProps {
   conditions: SignalCondition[];
   direction: 'CALL' | 'PUT';
   activeOrder: SignalOrder | null;
-  onTriggerSignal: (dir: 'CALL' | 'PUT') => void;
   newsShieldActive: boolean;
   soundEnabled: boolean;
   onToggleSound: (enabled: boolean) => void;
@@ -26,7 +25,6 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   conditions,
   direction,
   activeOrder,
-  onTriggerSignal,
   newsShieldActive,
   soundEnabled,
   onToggleSound,
@@ -43,7 +41,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = isScanning ? circumference * 0.35 : circumference - (score / 100) * circumference;
+  const strokeDashoffset = isScanning ? circumference * 0.25 : circumference - (score / 100) * circumference;
 
   const metCount = conditions.filter((c) => c.met).length;
 
@@ -51,29 +49,30 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const decimals = isJPY ? 3 : 5;
 
   const isNearClose = activeOrder && activeOrder.remainingSeconds <= 10;
-  const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice >= activeOrder.entryPrice : currentPrice <= activeOrder.entryPrice) : true;
+  const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
+  const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
   const getShortName = (id: number, name: string) => {
     switch (id) {
-      case 1: return '1. Momentum EMA 9/21';
-      case 2: return '2. Volatilidad Bollinger';
-      case 3: return '3. Agotamiento RSI 7';
+      case 1: return '1. Tendencia Rápida (EMA 9/21)';
+      case 2: return '2. Retroceso Bollinger';
+      case 3: return '3. Fuerza RSI 7';
       case 4: return '4. Giro Estocástico';
-      case 5: return '5. Acción del Precio';
+      case 5: return '5. Gatillo Precio';
       default: return name;
     }
   };
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
-      {/* Quick Execution Box */}
+      {/* Panel de Análisis Quant (Renamed per instructions) */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">Caja de Ejecución Rápida</h3>
+            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Manual 100%</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Manual 5/5</span>
         </div>
 
         {/* Expiration Selector */}
@@ -96,7 +95,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Scan & Generate Button */}
+        {/* Analizar Entrada Button (Renamed per instructions) */}
         <button
           onClick={onScanNow}
           disabled={isScanning || newsShieldActive}
@@ -107,17 +106,19 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           <Play className="w-4 h-4 fill-current" />
-          {isScanning ? 'ESCANEANDO CRITERIOS...' : 'ESCANEAR Y GENERAR SEÑAL AHORA'}
+          {isScanning ? 'EVALUANDO 5 REGLAS STRICTAS...' : 'ANALIZAR ENTRADA'}
         </button>
 
         {scanStatusMessage && (
-          <div className="p-2.5 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-amber-300">
+          <div className={`p-2.5 rounded-lg border text-center font-mono text-xs ${
+            scanStatusMessage.includes('CONFLUENCIA') ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-[#0B0E14] border-[#1E222D] text-amber-300'
+          }`}>
             {scanStatusMessage}
           </div>
         )}
       </div>
 
-      {/* Probability Core / Active Trade Box (Unified per Rule 3) */}
+      {/* Probability Core / Active Trade Box with Live Semaphore Card */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
@@ -143,42 +144,51 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* If Active Order: Show Active Trade Card & Conditional Martingale Inside This Box (Rule 3) */}
+        {/* If Active Order: Show Live Semaphore Card */}
         {activeOrder ? (
           <div className="w-full flex flex-col gap-4 font-mono">
-            <div className={`p-4 rounded-xl border flex flex-col gap-3 ${
-              activeOrder.direction === 'CALL' ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-rose-500/10 border-rose-500/40 text-rose-300'
+            <div className={`p-4 rounded-xl border flex flex-col gap-3 transition-colors duration-300 ${
+              isTie
+                ? 'bg-[#78350F]/90 border-[#F59E0B] text-amber-200 shadow-amber-950/50'
+                : isWinning
+                ? 'bg-[#064E3B]/90 border-[#10B981] text-emerald-200 shadow-emerald-950/50'
+                : 'bg-[#7F1D1D]/90 border-[#EF4444] text-rose-200 shadow-rose-950/50'
             }`}>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-gray-300 uppercase tracking-wider">{activeOrder.pair} · {activeOrder.timeframe}</span>
-                <span className="px-2 py-0.5 rounded bg-[#0B0E14] text-xs font-bold text-white border border-current">
-                  {activeOrder.remainingSeconds}s RESTANTES
+                <span className="text-xs font-bold tracking-wider uppercase">
+                  {activeOrder.pair} · {activeOrder.timeframe}
+                </span>
+                <span className="px-2.5 py-1 rounded bg-black/40 text-xs font-extrabold text-white border border-current">
+                  {isTie ? 'EN EMPATE (DOJI)' : isWinning ? 'EN GANANCIA 🟢' : 'EN PÉRDIDA 🔴'}
                 </span>
               </div>
+
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-2xl font-black">
-                  {activeOrder.direction === 'CALL' ? <TrendingUp className="w-7 h-7 text-emerald-400" /> : <TrendingDown className="w-7 h-7 text-rose-400" />}
+                  {activeOrder.direction === 'CALL' ? <TrendingUp className="w-7 h-7" /> : <TrendingDown className="w-7 h-7" />}
                   <span>{activeOrder.direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}</span>
                 </div>
+                <span className="text-xl font-bold">{activeOrder.remainingSeconds}s</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-current/20">
+
+              <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/20">
                 <div>
-                  <span className="text-gray-400 block text-[10px]">PRECIO ENTRADA</span>
+                  <span className="text-gray-300 block text-[10px]">ENTRADA</span>
                   <strong className="text-white text-sm">{activeOrder.entryPrice.toFixed(decimals)}</strong>
                 </div>
                 <div>
-                  <span className="text-gray-400 block text-[10px]">PRECIO ACTUAL</span>
-                  <strong className={`text-sm ${isWinning ? 'text-emerald-400' : 'text-rose-400'}`}>{currentPrice.toFixed(decimals)}</strong>
+                  <span className="text-gray-300 block text-[10px]">ACTUAL</span>
+                  <strong className="text-white text-sm">{currentPrice.toFixed(decimals)}</strong>
                 </div>
               </div>
             </div>
 
             {/* Conditional Martingale Monitor (Only if losing and <= 10s) */}
-            {isNearClose && !isWinning && (
-              <div className="p-3 rounded-xl bg-amber-500/20 border border-amber-500/60 text-amber-200 text-xs animate-pulse">
+            {isNearClose && !isWinning && !isTie && (
+              <div className="p-3 rounded-xl bg-rose-950/90 border border-rose-500 text-rose-200 text-xs animate-pulse">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Clock className="w-4 h-4 shrink-0" />
-                  <span>⚠️ EN PÉRDIDA: PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
+                  <span>⚠️ PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
                 </div>
                 <p className="text-[10px] text-gray-300 mt-1">Rebote en zona extrema confirmado. Coeficiente: 2.2x</p>
               </div>
@@ -201,7 +211,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                   cx="80"
                   cy="80"
                   r={radius}
-                  stroke={isScanning ? '#06B6D4' : metCount >= 4 ? '#10B981' : '#06B6D4'}
+                  stroke={isScanning ? '#06B6D4' : metCount === 5 ? '#10B981' : '#06B6D4'}
                   strokeWidth="12"
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
@@ -212,23 +222,23 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center font-mono">
                 <span className="text-3xl font-extrabold text-white tracking-tight">{isScanning ? '100%' : `${Math.round(score)}%`}</span>
-                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Escaneando...' : `${metCount} / 5 Reglas`}</span>
+                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Analizando...' : `${metCount} / 5 REGLAS`}</span>
               </div>
             </div>
 
             <div className="w-full mt-2">
               <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-400">
-                {score > 0 ? `Señal lista: ${direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}` : 'Sistema en reposo. Pulsa escanear para analizar.'}
+                {score === 100 ? `Señal 5/5 OK: ${direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}` : 'En reposo. Pulsa "Analizar Entrada" para validar las 5 reglas.'}
               </div>
             </div>
           </>
         )}
       </div>
 
-      {/* Compact Accordion Binary Rules (Rule 4) */}
+      {/* Compact Accordion Binary Rules */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
         <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>Reglas Binarias (Compactas)</span>
+          <span>Reglas Binarias (5/5 Estricto)</span>
           <span className="text-cyan-400">{metCount}/5 OK</span>
         </h4>
 

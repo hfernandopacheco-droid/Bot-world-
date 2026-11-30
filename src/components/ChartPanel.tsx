@@ -27,11 +27,12 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    // Create chart
+    // Create chart with attributionLogo: false to remove TV watermark
     const chart = createChart(chartContainerRef.current, {
       layout: {
         background: { color: '#0B0E14' },
         textColor: '#9CA3AF',
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: '#1E222D' },
@@ -108,7 +109,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     };
   }, [isJPY, decimals, minMove]);
 
-  // Update chart data whenever candles change with strict ascending sorting and deduplication
+  // Update chart data whenever candles change
   useEffect(() => {
     if (!candles || candles.length === 0) return;
     if (!candlestickSeriesRef.current) return;
@@ -183,17 +184,12 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
   return (
     <div className="flex-1 flex flex-col bg-[#131722] rounded-xl border border-[#1E222D] overflow-hidden relative shadow-xl">
-      {/* Chart Top Bar Info (No active trade banner overlay per rule 3) */}
+      {/* Chart Top Bar Header (Cleaned: removed color dots legend per instructions) */}
       <div className="flex items-center justify-between px-4 py-2.5 bg-[#0B0E14] border-b border-[#1E222D] font-mono text-xs">
         <div className="flex items-center gap-4">
           <span className="font-bold text-white tracking-wider">{pair}</span>
           <span className="text-cyan-400">TF: {timeframe}</span>
           <span className="text-gray-400">Precio Actual: <strong className="text-white">{currentPrice.toFixed(decimals)}</strong></span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-cyan-400" /> EMA 9</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-orange-500" /> EMA 21</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500" /> Bollinger 14,2</span>
         </div>
       </div>
 
