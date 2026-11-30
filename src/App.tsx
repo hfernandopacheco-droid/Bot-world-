@@ -56,15 +56,17 @@ export default function App() {
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
   const [scannedPillars, setScannedPillars] = useState<PillarCondition[]>([]);
 
-  // Multi-Pair Background Radar State (Módulo 1)
+  // Multi-Pair Background Radar State (Módulo 1 & 2)
   const [radarState, setRadarState] = useState<'SCANNING' | 'PRE_ALERT' | 'CONFIRMED'>('SCANNING');
   const [radarAsset, setRadarAsset] = useState<ForexPair>('EUR/USD');
-  const [radarDir, setRadarDir] = useState<'CALL' | 'PUT'>('CALL');
-  const [radarScoreVal, setRadarScoreVal] = useState<number>(0);
+  const [radarScoreMap, setRadarScoreMap] = useState<Record<string, number>>({});
   const [assetQueueIndex, setAssetQueueIndex] = useState<number>(0);
 
+  // In-memory cache for instant shared memory (Rule 4)
+  const marketCacheRef = useRef<Record<string, { candles: Candle[]; timestamp: number }>>({});
+
   // Trend strength detector state
-  const [pairStrengths, setPairStrengths] = useState<Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>>({
+  const [pairStrengths] = useState<Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>>({
     'EUR/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
     'GBP/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
     'USD/JPY': { type: 'Lateral', label: 'Lateral ⚖️' },
@@ -77,8 +79,6 @@ export default function App() {
     'BTC/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
     'ETH/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
   });
-  const [bestPair, setBestPair] = useState<ForexPair>('EUR/USD');
-  const [isScanningStrengths, setIsScanningStrengths] = useState<boolean>(false);
 
   const currentPriceRef = useRef(currentPrice);
   currentPriceRef.current = currentPrice;
@@ -117,7 +117,7 @@ export default function App() {
   }, [history]);
 
   // Fetch real market data from Twelve Data (timezone=UTC, outputsize=40) coupled with timeframe
-  const fetchMarketData = useCallback(async () => {
+  const fetchMarketData = useCallback(async (targetPair: ForexPair = selectedPair) => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
     if (!apiKey.trim()) {
@@ -126,8 +126,20 @@ export default function App() {
       return;
     }
 
+    // Check shared memory cache (15s cache)
+    const cached = marketCacheRef.current[targetPair];
+    if (cached && Date.now() - cached.timestamp < 15000) {
+      setCandles(cached.candles);
+      if (cached.candles.length > 0) {
+        setCurrentPrice(cached.candles[cached.candles.length - 1].close);
+      }
+      setIsLive(true);
+      setApiNotice(null);
+      return;
+    }
+
     try {
-      const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${selectedPair}&interval=${apiInterval}&outputsize=40&timezone=UTC&apikey=${apiKey.trim()}`);
+      const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${targetPair}&interval=${apiInterval}&outputsize=40&timezone=UTC&apikey=${apiKey.trim()}`);
       const data = await res.json();
       if (data && data.status === 'ok' && data.values) {
         setIsLive(true);
@@ -140,6 +152,8 @@ export default function App() {
           close: parseFloat(v.close),
           volume: parseFloat(v.volume || '100'),
         }));
+
+        marketCacheRef.current[targetPair] = { candles: rawValues, timestamp: Date.now() };
 
         setCandles(rawValues);
         if (rawValues.length > 0) {
@@ -159,7 +173,7 @@ export default function App() {
     setScannedPillars([]);
     setScanStatusMessage(null);
     setIsRadarActive(false);
-    fetchMarketData();
+    fetchMarketData(selectedPair);
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
   // MÓDULO 1: Background Multi-Pair Rotating Radar (1 asset every 12s, max 5 req/min, weekend crypto filter)
@@ -189,29 +203,33 @@ export default function App() {
             volume: parseFloat(v.volume || '100'),
           }));
 
+          // Save in cache
+          marketCacheRef.current[targetAsset] = { candles: pairCandles, timestamp: Date.now() };
+
           const ind = calculateIndicators(pairCandles);
           const evaluation = evaluatePillars(ind, pairCandles, undefined, targetAsset);
           const metCount = evaluation.pillars.filter((p) => p.met).length;
 
-          setRadarAsset(targetAsset);
-          setRadarDir(evaluation.direction);
-          setRadarScoreVal(evaluation.score);
+          setRadarScoreMap((prev) => ({ ...prev, [targetAsset]: evaluation.score }));
 
           if (evaluation.allMet) {
             setRadarState('CONFIRMED');
+            setRadarAsset(targetAsset);
           } else if (metCount >= 3) {
             setRadarState('PRE_ALERT');
-          } else {
+            setRadarAsset(targetAsset);
+          } else if (radarState !== 'CONFIRMED' && radarState !== 'PRE_ALERT') {
             setRadarState('SCANNING');
+            setRadarAsset(targetAsset);
           }
         }
       } catch {
-        // ignore background quota transient limits
+        // ignore background transient limits
       }
     }, 12000);
 
     return () => clearInterval(radarTimer);
-  }, [apiKey, assetQueueIndex, selectedTimeframe]);
+  }, [apiKey, assetQueueIndex, selectedTimeframe, radarState]);
 
   // Trigger Signal Order helper with correct expiration duration
   const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[]) => {
@@ -241,14 +259,15 @@ export default function App() {
     setActiveOrder(newOrder);
   };
 
-  // Active Radar Mode (15 Seconds) with live countdown and exact synchronization
+  // Active Radar Mode (15 Seconds) with pure frontend interval (Rule 3 & 4)
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setScannedScore(0);
     setScannedPillars([]);
     setScanStatusMessage(null);
 
-    await fetchMarketData();
+    // Use instant cache if available
+    await fetchMarketData(selectedPair);
 
     setIsRadarActive(true);
     setRadarCountdown(15);
@@ -275,10 +294,10 @@ export default function App() {
         setIsRadarActive(false);
         setScannedScore(0);
         setScannedPillars([]);
-        setScanStatusMessage('Tiempo agotado sin gatillo 4/4 — Intenta en la apertura de la siguiente vela');
+        setScanStatusMessage('Sin gatillo confirmado en esta vela. Espera el siguiente cierre.');
         setTimeout(() => {
           setScanStatusMessage(null);
-        }, 4000);
+        }, 5000);
       }
     }, 1000);
   };
@@ -340,14 +359,13 @@ export default function App() {
     return () => clearInterval(timer);
   }, [activeOrder, soundEnabled]);
 
-  // Click action on Multi-Pair Radar Button (Switch pair & trigger if confirmed)
-  const handleRadarButtonClick = () => {
-    setSelectedPair(radarAsset);
-    if (radarState === 'CONFIRMED') {
-      setTimeout(() => {
-        handleScanNow();
-      }, 500);
-    }
+  const handleSelectRadarAsset = (pair: ForexPair) => {
+    setSelectedPair(pair);
+    setScannedScore(0);
+    setScannedPillars([]);
+    setScanStatusMessage(null);
+    setIsRadarActive(false);
+    fetchMarketData(pair);
   };
 
   return (
@@ -374,8 +392,8 @@ export default function App() {
         pairStrengths={pairStrengths}
         radarState={radarState}
         radarAsset={radarAsset}
-        radarDir={radarDir}
-        onRadarClick={handleRadarButtonClick}
+        radarScoreMap={radarScoreMap}
+        onSelectRadarAsset={handleSelectRadarAsset}
       />
 
       {/* Main Content Grid */}

@@ -16,8 +16,8 @@ interface TopBarProps {
   pairStrengths: Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>;
   radarState: 'SCANNING' | 'PRE_ALERT' | 'CONFIRMED';
   radarAsset: ForexPair;
-  radarDir: 'CALL' | 'PUT';
-  onRadarClick: () => void;
+  radarScoreMap: Record<string, number>;
+  onSelectRadarAsset: (pair: ForexPair) => void;
 }
 
 const ALL_ASSETS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY', 'XAU/USD', 'BTC/USD', 'ETH/USD'];
@@ -37,10 +37,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   pairStrengths,
   radarState,
   radarAsset,
-  radarDir,
-  onRadarClick,
+  radarScoreMap,
+  onSelectRadarAsset,
 }) => {
   const [sessionBadge, setSessionBadge] = useState<string>('🇪🇺 SESIÓN LONDRES • ALTA LIQUIDEZ');
+  const [isRadarDropdownOpen, setIsRadarDropdownOpen] = useState(false);
 
   // Calculate CET session based on Europe/Warsaw time
   useEffect(() => {
@@ -165,26 +166,58 @@ export const TopBar: React.FC<TopBarProps> = ({
             <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
-          {/* Multi-Pair Active Radar Button */}
-          <button
-            onClick={onRadarClick}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap ${
-              radarState === 'CONFIRMED'
-                ? 'bg-emerald-500 text-black animate-bounce shadow-emerald-500/50'
-                : radarState === 'PRE_ALERT'
-                ? 'bg-amber-500 text-black animate-pulse shadow-amber-500/50'
-                : 'bg-gradient-to-r from-cyan-600/20 to-blue-600/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/30'
-            }`}
-          >
-            <Radar className={`w-3.5 h-3.5 ${radarState !== 'SCANNING' ? 'animate-spin' : ''}`} />
-            <span>
-              {radarState === 'CONFIRMED'
-                ? `🔥 ¡SEÑAL LISTA!: ${radarAsset} (4/4) — TOCAR`
-                : radarState === 'PRE_ALERT'
-                ? `⚡ PRÓXIMA: ${radarAsset} (3/4) • ${radarDir}`
-                : '🔍 RADAR MULTI-PAR: ESCANEANDO...'}
-            </span>
-          </button>
+          {/* Multi-Pair Active Radar Button with Dropdown List */}
+          <div className="relative">
+            <button
+              onClick={() => setIsRadarDropdownOpen(!isRadarDropdownOpen)}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap ${
+                radarState === 'CONFIRMED'
+                  ? 'bg-emerald-500 text-black animate-bounce shadow-emerald-500/50'
+                  : radarState === 'PRE_ALERT'
+                  ? 'bg-amber-500 text-black animate-pulse shadow-amber-500/50'
+                  : 'bg-gradient-to-r from-cyan-600/20 to-blue-600/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/30'
+              }`}
+            >
+              <Radar className={`w-3.5 h-3.5 ${radarState !== 'SCANNING' ? 'animate-spin' : ''}`} />
+              <span>
+                {radarState === 'CONFIRMED'
+                  ? `🔥 ¡SEÑAL LISTA!: ${radarAsset} (4/4) ▾`
+                  : radarState === 'PRE_ALERT'
+                  ? `⚡ A PUNTO DE SEÑAL: ${radarAsset} (3/4) ▾`
+                  : '🔍 RADAR MULTI-PAR: ESCANEANDO... ▾'}
+              </span>
+            </button>
+
+            {isRadarDropdownOpen && (
+              <div className="absolute left-0 mt-2 w-72 bg-[#131722] border border-[#1E222D] rounded-xl shadow-2xl z-50 p-3 flex flex-col gap-2 font-mono text-xs">
+                <div className="text-[10px] text-gray-400 uppercase tracking-wider pb-2 border-b border-[#1E222D] flex items-center justify-between">
+                  <span>Activos Monitoreados en Vivo</span>
+                  <span className="text-cyan-400">Rotación 12s</span>
+                </div>
+                <div className="flex flex-col gap-1 max-h-64 overflow-y-auto">
+                  {ALL_ASSETS.map((asset) => {
+                    const sc = radarScoreMap[asset] || 0;
+                    const statusText = sc === 100 ? '4/4 Lista 🔥' : sc >= 75 ? '3/4 A punto ⚡' : `${Math.round(sc / 25)}/4 Escaneando`;
+                    return (
+                      <button
+                        key={asset}
+                        onClick={() => {
+                          onSelectRadarAsset(asset);
+                          setIsRadarDropdownOpen(false);
+                        }}
+                        className="flex items-center justify-between p-2 rounded hover:bg-[#1E222D] transition text-left"
+                      >
+                        <span className="font-bold text-white">{asset}</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sc === 100 ? 'bg-emerald-500/20 text-emerald-400' : sc >= 75 ? 'bg-amber-500/20 text-amber-400' : 'text-gray-400'}`}>
+                          {statusText}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right: Timeframe Buttons (1 MIN, 2 MIN, 5 MIN, 10 MIN) */}
