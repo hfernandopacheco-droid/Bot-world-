@@ -277,11 +277,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       </div>
 
       {/* Main Execution Card (States: IDLE, WAITING_CANDLE, ACTIVE_TRADE) */}
-      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
+        <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider">TERMINAL CUÁNTICA VIP</h3>
+            <h3 className="text-xs font-bold text-white uppercase tracking-wider">🤖 BOT DE SEÑALES CUÁNTICAS VIP</h3>
           </div>
           <button
             onClick={() => onToggleSound(!soundEnabled)}
@@ -332,21 +332,28 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 </div>
               </div>
 
-              <div className="text-xs text-center font-mono text-gray-300">
-                {isAuditing ? `🔍 Escaneando ${pair} • Sincronizando con Exnova (:00)...` : auditResult ? `🎯 ANÁLISIS COMPLETADO • ${auditResult.probability}% PROBABILIDAD` : `Pulsa arriba para iniciar análisis cuántico`}
+              <div className="text-[11px] text-center font-mono text-cyan-300">
+                {isAuditing ? `🔍 Analizando ${pair} • Conectado a Script EMA 9/21 + Bollinger (20,2) + Volumen` : auditResult ? `🎯 ANÁLISIS COMPLETADO • ${auditResult.probability}% PROBABILIDAD` : `Pulsa arriba para iniciar análisis cuántico`}
               </div>
 
               {auditResult && (
-                <div className="w-full bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs mt-2">
+                <div className="w-full bg-black/60 p-4 rounded-xl border border-cyan-500/40 flex flex-col gap-3 text-xs mt-2 shadow-lg">
+                  <div className="py-1.5 px-2.5 rounded bg-cyan-950/70 border border-cyan-500/50 text-cyan-300 text-center font-bold text-[11px]">
+                    ✅ Sincronizado con Script Gráfico (EMA 9/21 + Bollinger + Volumen)
+                  </div>
                   <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                    <span className="text-gray-400">DIRECCIÓN DOMINANTE:</span>
-                    <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold' : 'text-rose-400 text-sm font-extrabold'}>
-                      {auditResult.direction === 'CALL' ? '↗ SUBE (CALL)' : '↘ BAJA (PUT)'}
+                    <span className="text-gray-400">DIRECCIÓN:</span>
+                    <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold animate-pulse' : 'text-rose-400 text-sm font-extrabold animate-pulse'}>
+                      {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
                     </strong>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-400">PATRÓN DETECTADO:</span>
-                    <strong className="text-cyan-300">{auditResult.patternName}</strong>
+                    <span className="text-gray-400">PROBABILIDAD REAL:</span>
+                    <strong className="text-cyan-300">{auditResult.probability}% (ALTA PRECISIÓN)</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">TIEMPO PARA OPERAR:</span>
+                    <strong className="text-emerald-300 font-mono">00:00:{String(secondsToCloseVela).padStart(2, '0')}</strong>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
@@ -453,13 +460,13 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
           <div className="space-y-2">
             {auditResult.pillars.map((pillar) => (
-              <div key={pillar.id} className="rounded-lg border border-[#1E222D] bg-[#0B0E14] p-2.5 flex items-center justify-between text-xs">
+              <div key={pillar.id} className="rounded-lg border border-[#1E222D] bg-[#0B0E14] p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between text-xs gap-1.5">
                 <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full ${pillar.passed ? 'bg-emerald-400 shadow-lg shadow-emerald-500/50' : 'bg-rose-500'}`}></span>
+                  <span className={`w-2 h-2 rounded-full ${pillar.passed ? 'bg-emerald-400 shadow-lg shadow-emerald-500/50' : 'bg-amber-500'}`}></span>
                   <span className="font-bold text-gray-200">{pillar.name}</span>
                 </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pillar.passed ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
-                  {pillar.label}
+                <span className={`text-[10px] font-bold px-2.5 py-1 rounded ${pillar.passed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}`}>
+                  {pillar.passed ? '✅ CUMPLIDO' : '⚠️ DÉBIL'} • {pillar.label}
                 </span>
               </div>
             ))}
