@@ -1,4 +1,4 @@
-export type ForexPair = 'EUR/USD' | 'GBP/USD' | 'USD/JPY' | 'EUR/JPY' | 'AUD/USD' | 'USD/CAD' | 'EUR/GBP' | 'GBP/JPY';
+export type ForexPair = 'EUR/USD' | 'GBP/USD' | 'USD/JPY' | 'EUR/JPY' | 'AUD/USD' | 'USD/CAD' | 'EUR/GBP' | 'GBP/JPY' | 'XAU/USD' | 'BTC/USD' | 'ETH/USD';
 
 export type Timeframe = '1M' | '2M' | '5M' | '10M';
 

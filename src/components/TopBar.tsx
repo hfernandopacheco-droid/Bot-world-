@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download, ChevronDown, Flame, Globe } from 'lucide-react';
+import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, ChevronDown, Radar, Globe } from 'lucide-react';
 import { ForexPair, Timeframe } from '../types';
 
 interface TopBarProps {
@@ -14,12 +14,13 @@ interface TopBarProps {
   onOpenSettings: () => void;
   onOpenBacktest: () => void;
   pairStrengths: Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>;
-  bestPair: ForexPair;
-  onSelectBestPair: () => void;
-  isScanningStrengths: boolean;
+  radarState: 'SCANNING' | 'PRE_ALERT' | 'CONFIRMED';
+  radarAsset: ForexPair;
+  radarDir: 'CALL' | 'PUT';
+  onRadarClick: () => void;
 }
 
-const PAIRS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY'];
+const ALL_ASSETS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY', 'XAU/USD', 'BTC/USD', 'ETH/USD'];
 const TIMEFRAMES: Timeframe[] = ['1M', '2M', '5M', '10M'];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -34,9 +35,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSettings,
   onOpenBacktest,
   pairStrengths,
-  bestPair,
-  onSelectBestPair,
-  isScanningStrengths,
+  radarState,
+  radarAsset,
+  radarDir,
+  onRadarClick,
 }) => {
   const [sessionBadge, setSessionBadge] = useState<string>('🇪🇺 SESIÓN LONDRES • ALTA LIQUIDEZ');
 
@@ -83,8 +85,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               EQ
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT VIP</h1>
-              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Institutional Terminal</span>
+              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT PRO</h1>
+              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Binary Options Terminal</span>
             </div>
           </div>
 
@@ -140,7 +142,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Second Row: Dropdown Pair Selector (Left) + Best Pair & Timeframe Buttons (Right) */}
+      {/* Second Row: Dropdown Pair Selector (Left) + Multi-Pair Radar & Timeframe Buttons (Right) */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-[#1E222D]">
         {/* Left: Dropdown Pair Selector */}
         <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -150,9 +152,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               onChange={(e) => onSelectPair(e.target.value as ForexPair)}
               className="w-full appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3.5 py-2.5 pr-8 focus:border-cyan-500 focus:outline-none cursor-pointer"
             >
-              {PAIRS.map((pair) => {
+              {ALL_ASSETS.map((pair) => {
                 const str = pairStrengths[pair];
-                const tag = str ? (str.type !== 'Lateral' ? '🔥 Tendencia' : '⚖️ Lateral') : '';
+                const tag = str ? (str.type !== 'Lateral' ? '🔥' : '⚖️') : '';
                 return (
                   <option key={pair} value={pair} className="bg-[#131722] text-white">
                     {pair} {tag}
@@ -163,13 +165,25 @@ export const TopBar: React.FC<TopBarProps> = ({
             <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
+          {/* Multi-Pair Active Radar Button */}
           <button
-            onClick={onSelectBestPair}
-            disabled={isScanningStrengths}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/50 hover:bg-amber-500/30 text-amber-300 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap"
+            onClick={onRadarClick}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap ${
+              radarState === 'CONFIRMED'
+                ? 'bg-emerald-500 text-black animate-bounce shadow-emerald-500/50'
+                : radarState === 'PRE_ALERT'
+                ? 'bg-amber-500 text-black animate-pulse shadow-amber-500/50'
+                : 'bg-gradient-to-r from-cyan-600/20 to-blue-600/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/30'
+            }`}
           >
-            <Flame className="w-3.5 h-3.5 text-amber-400 animate-bounce" />
-            <span>{isScanningStrengths ? 'Analizando...' : `🔥 Mejor Par: ${bestPair}`}</span>
+            <Radar className={`w-3.5 h-3.5 ${radarState !== 'SCANNING' ? 'animate-spin' : ''}`} />
+            <span>
+              {radarState === 'CONFIRMED'
+                ? `🔥 ¡SEÑAL LISTA!: ${radarAsset} (4/4) — TOCAR`
+                : radarState === 'PRE_ALERT'
+                ? `⚡ PRÓXIMA: ${radarAsset} (3/4) • ${radarDir}`
+                : '🔍 RADAR MULTI-PAR: ESCANEANDO...'}
+            </span>
           </button>
         </div>
 

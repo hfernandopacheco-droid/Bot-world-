@@ -1,4 +1,4 @@
-import { Candle, TechnicalIndicators, PillarCondition } from '../types';
+import { Candle, TechnicalIndicators, PillarCondition, ForexPair } from '../types';
 
 export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   if (!candles || candles.length === 0) {
@@ -86,9 +86,22 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   };
 }
 
-export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle[], livePrice?: number): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean } {
+export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle[], livePrice?: number, pair: ForexPair = 'EUR/USD'): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean } {
   const currentCandle = candles[candles.length - 1] || { open: 1, close: 1, high: 1, low: 1 };
   const currentClose = livePrice !== undefined ? livePrice : currentCandle.close;
+
+  const isJPY = pair.includes('JPY');
+  const isGold = pair.includes('XAU');
+  const isCrypto = pair.includes('BTC') || pair.includes('ETH');
+  const pipSize = isJPY ? 0.01 : isGold ? 0.10 : isCrypto ? 1.00 : 0.0001;
+  const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
+
+  const bbWidth = indicators.bollingerUpper - indicators.bollingerLower;
+  const bbWidthPips = bbWidth / pipSize;
+  const candleBody = Math.abs(currentCandle.close - currentCandle.open);
+  const candleBodyPips = candleBody / pipSize;
+
+  const isNoisy = bbWidthPips < 6 || candleBodyPips < 1.2;
 
   // Determine direction based on EMA 20 vs 50
   const direction: 'CALL' | 'PUT' = indicators.ema20 >= indicators.ema50 ? 'CALL' : 'PUT';
@@ -96,20 +109,22 @@ export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle
   // Pillar 1: Trend (EMA 20 vs EMA 50)
   const p1 = direction === 'CALL' ? indicators.ema20 >= indicators.ema50 : indicators.ema20 <= indicators.ema50;
 
-  // Pillar 2: Value Zone (Bollinger 20,2 + EMA 20) - without extreme puncture of opposite band
-  const p2 = direction === 'CALL'
+  // Pillar 2: Value Zone (Bollinger 20,2 + EMA 20) - blocked if noisy
+  const p2Base = direction === 'CALL'
     ? currentClose >= indicators.bollingerLower && currentClose <= indicators.bollingerUpper * 1.002
     : currentClose <= indicators.bollingerUpper && currentClose >= indicators.bollingerLower * 0.998;
+  const p2 = p2Base && !isNoisy;
 
   // Pillar 3: Momentum RSI 7 + Stochastic 5,3,3
   const p3 = direction === 'CALL'
     ? indicators.rsi >= 48 && indicators.rsi <= 72 && indicators.stochK >= indicators.stochD - 3
     : indicators.rsi >= 28 && indicators.rsi <= 52 && indicators.stochK <= indicators.stochD + 3;
 
-  // Pillar 4: Trigger Candle (Price Action)
-  const p4 = direction === 'CALL'
+  // Pillar 4: Trigger Candle (Price Action) - blocked if noisy
+  const p4Base = direction === 'CALL'
     ? currentClose >= currentCandle.open * 0.9998
     : currentClose <= currentCandle.open * 1.0002;
+  const p4 = p4Base && !isNoisy;
 
   const pillars: PillarCondition[] = [
     {
@@ -117,14 +132,14 @@ export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle
       name: 'Pilar 1 — Tendencia EMA 20/50',
       description: direction === 'CALL' ? 'EMA 20 >= EMA 50 (Alcista)' : 'EMA 20 <= EMA 50 (Bajista)',
       met: p1,
-      detail: `EMA20: ${indicators.ema20.toFixed(5)} | EMA50: ${indicators.ema50.toFixed(5)}`,
+      detail: `EMA20: ${indicators.ema20.toFixed(decimals)} | EMA50: ${indicators.ema50.toFixed(decimals)}`,
     },
     {
       id: 2,
       name: 'Pilar 2 — Zona de Valor (Bollinger)',
-      description: 'Precio operando a favor de EMA 20 sin perforación extrema',
+      description: isNoisy ? `⏳ Esperando expansión de volatilidad (Ancho BB: ${bbWidthPips.toFixed(1)} pips < 6)` : 'Precio operando a favor de EMA 20 sin perforación extrema',
       met: p2,
-      detail: `Precio: ${currentClose.toFixed(5)} | Banda Media: ${indicators.bollingerMiddle.toFixed(5)}`,
+      detail: `Ancho BB: ${bbWidthPips.toFixed(1)} pips | Precio: ${currentClose.toFixed(decimals)}`,
     },
     {
       id: 3,
@@ -136,15 +151,15 @@ export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle
     {
       id: 4,
       name: 'Pilar 4 — Vela Gatillo (Acción Precio)',
-      description: direction === 'CALL' ? 'Precio actual > Apertura de vela' : 'Precio actual < Apertura de vela',
+      description: isNoisy ? `⏳ Ruido alto (Cuerpo vela: ${candleBodyPips.toFixed(1)} pips < 1.2)` : (direction === 'CALL' ? 'Precio actual > Apertura de vela' : 'Precio actual < Apertura de vela'),
       met: p4,
-      detail: `Apertura: ${currentCandle.open.toFixed(5)} | Actual: ${currentClose.toFixed(5)}`,
+      detail: `Cuerpo: ${candleBodyPips.toFixed(1)} pips | Actual: ${currentClose.toFixed(decimals)}`,
     },
   ];
 
   const metCount = pillars.filter((p) => p.met).length;
   const score = (metCount / 4) * 100;
-  const allMet = metCount === 4;
+  const allMet = metCount === 4 && !isNoisy;
 
   return { pillars, direction, score, allMet };
 }

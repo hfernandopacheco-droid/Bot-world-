@@ -10,7 +10,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { BacktestModal } from './components/BacktestModal';
 import confetti from 'canvas-confetti';
 
-const MAIN_PAIRS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY'];
+const ALL_ASSETS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY', 'XAU/USD', 'BTC/USD', 'ETH/USD'];
 
 export default function App() {
   const [selectedPair, setSelectedPair] = useState<ForexPair>('EUR/USD');
@@ -22,7 +22,7 @@ export default function App() {
   const [isLive, setIsLive] = useState<boolean>(false);
 
   const [candles, setCandles] = useState<Candle[]>([]);
-  const [currentPrice, setCurrentPrice] = useState<number>(1.08500);
+  const [currentPrice, setCurrentPrice] = useState<number>(1.085000);
   const [apiNotice, setApiNotice] = useState<string | null>(null);
 
   const [activeOrder, setActiveOrder] = useState<SignalOrder | null>(null);
@@ -56,6 +56,13 @@ export default function App() {
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
   const [scannedPillars, setScannedPillars] = useState<PillarCondition[]>([]);
 
+  // Multi-Pair Background Radar State (Módulo 1)
+  const [radarState, setRadarState] = useState<'SCANNING' | 'PRE_ALERT' | 'CONFIRMED'>('SCANNING');
+  const [radarAsset, setRadarAsset] = useState<ForexPair>('EUR/USD');
+  const [radarDir, setRadarDir] = useState<'CALL' | 'PUT'>('CALL');
+  const [radarScoreVal, setRadarScoreVal] = useState<number>(0);
+  const [assetQueueIndex, setAssetQueueIndex] = useState<number>(0);
+
   // Trend strength detector state
   const [pairStrengths, setPairStrengths] = useState<Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>>({
     'EUR/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
@@ -66,6 +73,9 @@ export default function App() {
     'USD/CAD': { type: 'Lateral', label: 'Lateral ⚖️' },
     'EUR/GBP': { type: 'Lateral', label: 'Lateral ⚖️' },
     'GBP/JPY': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'XAU/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'BTC/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'ETH/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
   });
   const [bestPair, setBestPair] = useState<ForexPair>('EUR/USD');
   const [isScanningStrengths, setIsScanningStrengths] = useState<boolean>(false);
@@ -106,68 +116,7 @@ export default function App() {
     }
   }, [history]);
 
-  // Scan trend strengths for main 4 pairs (4 API calls max, strict quota protection)
-  const scanTrendStrengths = useCallback(async () => {
-    if (!apiKey.trim()) return;
-    setIsScanningStrengths(true);
-    const newStrengths = { ...pairStrengths };
-    let foundBest: ForexPair = selectedPair;
-    let maxScore = -1;
-
-    for (const pair of MAIN_PAIRS) {
-      try {
-        const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${pair}&interval=1min&outputsize=30&timezone=UTC&apikey=${apiKey.trim()}`);
-        const data = await res.json();
-        if (data && data.status === 'ok' && data.values) {
-          const pairCandles = data.values.reverse().map((v: any) => ({
-            time: new Date(v.datetime + 'Z').getTime(),
-            open: parseFloat(v.open),
-            high: parseFloat(v.high),
-            low: parseFloat(v.low),
-            close: parseFloat(v.close),
-            volume: parseFloat(v.volume || '100'),
-          }));
-
-          const ind = calculateIndicators(pairCandles);
-          let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
-          let scoreVal = 0;
-
-          if (ind.ema20 > ind.ema50 && ind.rsi >= 48 && ind.rsi <= 72) {
-            strengthType = 'Alcista';
-            scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (ind.rsi - 50);
-          } else if (ind.ema20 < ind.ema50 && ind.rsi >= 28 && ind.rsi <= 52) {
-            strengthType = 'Bajista';
-            scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (50 - ind.rsi);
-          }
-
-          newStrengths[pair] = {
-            type: strengthType,
-            label: strengthType === 'Alcista' ? 'Alcista Fuerte 🔥' : strengthType === 'Bajista' ? 'Bajista Fuerte 🔥' : 'Lateral ⚖️',
-          };
-
-          if (strengthType !== 'Lateral' && scoreVal > maxScore) {
-            maxScore = scoreVal;
-            foundBest = pair;
-          }
-        }
-      } catch {
-        // ignore rate limit
-      }
-    }
-
-    setPairStrengths(newStrengths);
-    setBestPair(foundBest);
-    setIsScanningStrengths(false);
-  }, [apiKey, selectedPair]);
-
-  // Initial strength scan on mount if API key exists
-  useEffect(() => {
-    if (apiKey.trim()) {
-      scanTrendStrengths();
-    }
-  }, [apiKey, scanTrendStrengths]);
-
-  // Fetch real market data from Twelve Data (timezone=UTC, outputsize=40) without mock fallback
+  // Fetch real market data from Twelve Data (timezone=UTC, outputsize=40) coupled with timeframe
   const fetchMarketData = useCallback(async () => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
@@ -192,30 +141,11 @@ export default function App() {
           volume: parseFloat(v.volume || '100'),
         }));
 
-        let processed = rawValues;
-        if (selectedTimeframe === '2M' || selectedTimeframe === '10M') {
-          const grouped: Candle[] = [];
-          for (let i = 0; i < rawValues.length - 1; i += 2) {
-            const c1 = rawValues[i];
-            const c2 = rawValues[i + 1] || c1;
-            grouped.push({
-              time: c1.time,
-              open: c1.open,
-              high: Math.max(c1.high, c2.high),
-              low: Math.min(c1.low, c2.low),
-              close: c2.close,
-              volume: (c1.volume || 0) + (c2.volume || 0),
-            });
-          }
-          processed = grouped;
-        }
-
-        setCandles(processed);
-        if (processed.length > 0) {
-          setCurrentPrice(processed[processed.length - 1].close);
+        setCandles(rawValues);
+        if (rawValues.length > 0) {
+          setCurrentPrice(rawValues[rawValues.length - 1].close);
         }
       } else {
-        // Rate limit reached or error -> freeze candles, show notice
         setApiNotice('Esperando siguiente ciclo API (8/min)');
       }
     } catch {
@@ -232,9 +162,58 @@ export default function App() {
     fetchMarketData();
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
-  // Background polling removed: 100% of Twelve Data API quota reserved exclusively for manual scans and Active Radar
+  // MÓDULO 1: Background Multi-Pair Rotating Radar (1 asset every 12s, max 5 req/min, weekend crypto filter)
+  useEffect(() => {
+    if (!apiKey.trim()) return;
 
-  // Trigger Signal Order helper
+    const radarTimer = setInterval(async () => {
+      const isWeekend = new Date().getUTCDay() === 0 || new Date().getUTCDay() === 6;
+      const activePortfolio = isWeekend ? ['BTC/USD', 'ETH/USD'] as ForexPair[] : ALL_ASSETS;
+
+      const nextIndex = (assetQueueIndex + 1) % activePortfolio.length;
+      setAssetQueueIndex(nextIndex);
+      const targetAsset = activePortfolio[nextIndex];
+
+      const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
+
+      try {
+        const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${targetAsset}&interval=${apiInterval}&outputsize=25&timezone=UTC&apikey=${apiKey.trim()}`);
+        const data = await res.json();
+        if (data && data.status === 'ok' && data.values) {
+          const pairCandles = data.values.reverse().map((v: any) => ({
+            time: new Date(v.datetime + 'Z').getTime(),
+            open: parseFloat(v.open),
+            high: parseFloat(v.high),
+            low: parseFloat(v.low),
+            close: parseFloat(v.close),
+            volume: parseFloat(v.volume || '100'),
+          }));
+
+          const ind = calculateIndicators(pairCandles);
+          const evaluation = evaluatePillars(ind, pairCandles, undefined, targetAsset);
+          const metCount = evaluation.pillars.filter((p) => p.met).length;
+
+          setRadarAsset(targetAsset);
+          setRadarDir(evaluation.direction);
+          setRadarScoreVal(evaluation.score);
+
+          if (evaluation.allMet) {
+            setRadarState('CONFIRMED');
+          } else if (metCount >= 3) {
+            setRadarState('PRE_ALERT');
+          } else {
+            setRadarState('SCANNING');
+          }
+        }
+      } catch {
+        // ignore background quota transient limits
+      }
+    }, 12000);
+
+    return () => clearInterval(radarTimer);
+  }, [apiKey, assetQueueIndex, selectedTimeframe]);
+
+  // Trigger Signal Order helper with correct expiration duration
   const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[]) => {
     setIsScanning(false);
     setIsRadarActive(false);
@@ -280,7 +259,7 @@ export default function App() {
       setRadarCountdown(countdown);
 
       const liveInd = calculateIndicators(candlesRef.current);
-      const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current);
+      const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current, selectedPair);
 
       setScannedPillars(liveEval.pillars);
       setScannedScore(liveEval.score);
@@ -361,13 +340,14 @@ export default function App() {
     return () => clearInterval(timer);
   }, [activeOrder, soundEnabled]);
 
-  const handleSelectBestPair = () => {
-    setSelectedPair(bestPair);
-    setScannedScore(0);
-    setScannedPillars([]);
-    setScanStatusMessage(null);
-    setIsRadarActive(false);
-    scanTrendStrengths();
+  // Click action on Multi-Pair Radar Button (Switch pair & trigger if confirmed)
+  const handleRadarButtonClick = () => {
+    setSelectedPair(radarAsset);
+    if (radarState === 'CONFIRMED') {
+      setTimeout(() => {
+        handleScanNow();
+      }, 500);
+    }
   };
 
   return (
@@ -392,9 +372,10 @@ export default function App() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenBacktest={() => setIsBacktestOpen(true)}
         pairStrengths={pairStrengths}
-        bestPair={bestPair}
-        onSelectBestPair={handleSelectBestPair}
-        isScanningStrengths={isScanningStrengths}
+        radarState={radarState}
+        radarAsset={radarAsset}
+        radarDir={radarDir}
+        onRadarClick={handleRadarButtonClick}
       />
 
       {/* Main Content Grid */}
@@ -410,7 +391,7 @@ export default function App() {
           score={scannedScore}
           pillars={scannedPillars.length > 0 ? scannedPillars : [
             { id: 1, name: 'Pilar 1 — Estructura y Tendencia (EMA 20/50)', description: '', met: false, detail: '' },
-            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger + EMA 20)', description: '', met: false, detail: '' },
+            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger + Filtro Ruido)', description: '', met: false, detail: '' },
             { id: 3, name: 'Pilar 3 — Fuerza y Giro (RSI 7 + Estocástico)', description: '', met: false, detail: '' },
             { id: 4, name: 'Pilar 4 — Gatillo de Vela (Acción Precio)', description: '', met: false, detail: '' },
           ]}
