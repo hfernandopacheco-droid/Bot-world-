@@ -482,8 +482,22 @@ export default function App() {
     fetchMarketData(pair);
   };
 
+  const isCryptoAsset = selectedPair.includes('BTC') || selectedPair.includes('ETH');
+  const nowUtc5 = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+  const utc5Hour = nowUtc5.getHours();
+  const utc5Day = nowUtc5.getDay();
+  const isWeekend = utc5Day === 0 || utc5Day === 6;
+  const isForexClosed = !isCryptoAsset && (isWeekend || utc5Hour >= 16 || utc5Hour < 21);
+
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+      {/* Forex Closed Warning Banner */}
+      {isForexClosed && (
+        <div className="bg-red-500/20 border-b border-red-500/40 px-4 py-2 text-center text-xs font-mono text-red-300 animate-pulse">
+          🔒 FOREX REAL CERRADO EN EXNOVA (Abre 21:00 UTC-5) — USA BTC/USD O ETH/USD 24/7
+        </div>
+      )}
+
       {/* API Notice Banner if rate limited */}
       {apiNotice && (
         <div className="bg-amber-500/20 border-b border-amber-500/40 px-4 py-1.5 text-center text-xs font-mono text-amber-300">
