@@ -83,11 +83,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-4 w-full lg:w-auto justify-between lg:justify-start">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center justify-center font-mono font-bold text-red-500">
-              CT
+              EX
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">CASATRADE QUANT PRO</h1>
-              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">BINARY • CANDLE-SYNC TERMINAL</span>
+              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT PRO</h1>
+              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">BINARY • EXNOVA SYNC TERMINAL</span>
             </div>
           </div>
 
@@ -173,7 +173,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap bg-gradient-to-r from-red-600/20 to-orange-600/20 border border-red-500/40 text-red-300 hover:bg-red-600/30"
             >
               <Radar className="w-3.5 h-3.5 animate-spin" />
-              <span>{`⚡ CASATRADE RADAR: ${radarAsset} (${currentRadarScore}% Listo) ▾`}</span>
+              <span>{`⚡ EXNOVA RADAR: ${radarAsset} (${currentRadarScore}% Listo) ▾`}</span>
             </button>
 
             {isRadarDropdownOpen && (

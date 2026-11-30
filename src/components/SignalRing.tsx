@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play } from 'lucide-react';
 import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
 
@@ -81,20 +81,61 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
   const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
-  const now = new Date();
-  const secondsToClose = Math.max(0, 60 - now.getSeconds());
-  const isNowAction = secondsToClose <= 5 || secondsToClose >= 55;
+  // Exnova Master Clock (UTC-5 / America/Bogota)
+  const [exnovaDate, setExnovaDate] = useState<Date>(new Date());
+  useEffect(() => {
+    const interval = setInterval(() => setExnovaDate(new Date()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const exnovaFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Bogota',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hour12: false,
+  });
+  const exnovaTimeStr = exnovaFormatter.format(exnovaDate);
+  const exnovaSecs = exnovaDate.getSeconds();
+  const secondsToClose = Math.max(0, 60 - exnovaSecs);
+
+  // Next minute entry calculation
+  const nextMinuteDate = new Date(exnovaDate.getTime() + 60000);
+  const entryTimeStr = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Bogota',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(nextMinuteDate) + ':00';
+
+  const addMins = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
+  const expirationDate = new Date(nextMinuteDate.getTime() + addMins * 60000);
+  const expirationTimeStr = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Bogota',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(expirationDate);
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
       {/* Panel de Análisis Quant VIP */}
-      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
+      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4 font-mono">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">MOTOR VIP SEÑALES DIRECTAS</h3>
+            <h3 className="text-xs font-bold text-white uppercase tracking-wider">MOTOR VIP SEÑALES DIRECTAS</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">78% - 95% Probabilidad</span>
+          <span className="text-[10px] text-cyan-400 bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">78% - 95% Probabilidad</span>
+        </div>
+
+        {/* Exnova Master Clock Badge */}
+        <div className="bg-[#0B0E14] border border-cyan-500/40 rounded-lg p-2.5 flex items-center justify-between text-xs">
+          <div className="flex items-center gap-1.5 text-cyan-300 font-bold">
+            <Clock className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
+            <span>🕒 EXNOVA (UTC-5): {exnovaTimeStr}</span>
+          </div>
+          <span className="text-emerald-400 font-bold">Vela cierra: {secondsToClose}s</span>
         </div>
 
         {/* Expiration Selector */}
@@ -203,23 +244,27 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 <span className="text-2xl font-extrabold">{activeOrder.remainingSeconds}s</span>
               </div>
 
-              {/* Casatrade Candle Sync Instruction & Pattern */}
-              <div className={`p-3 rounded-lg border flex flex-col gap-1 font-mono ${
-                secondsToClose > 8
-                  ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
-                  : 'bg-emerald-950/90 border-emerald-500 text-emerald-300 animate-pulse'
-              }`}>
-                {secondsToClose > 8 ? (
-                  <div className="font-bold text-xs tracking-wider">
-                    ⏳ PREPARA CLIC EN CASATRADE • ENTRA EN [{secondsToClose}s] (AL INICIAR VELA)
+              {/* Exnova Exact Execution Timing Card */}
+              <div className="bg-black/60 p-3.5 rounded-lg border border-cyan-500/40 flex flex-col gap-2 font-mono">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-gray-400">DIRECCIÓN:</span>
+                  <strong className={activeOrder.direction === 'CALL' ? 'text-emerald-400 font-extrabold' : 'text-rose-400 font-extrabold'}>
+                    {activeOrder.direction === 'CALL' ? '↗ SUBE (CALL)' : '↘ BAJA (PUT)'}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-gray-400">ENTRAR AL INICIAR VELA:</span>
+                  <div className="text-right">
+                    <strong className="text-cyan-300 text-sm block">{entryTimeStr}</strong>
+                    <span className="text-[10px] text-amber-400 animate-pulse">Faltan {secondsToClose}s para clic</span>
                   </div>
-                ) : (
-                  <div className="font-extrabold text-xs tracking-wider text-white">
-                    ⚡ ¡ENTRAR AHORA EN CASATRADE! • EXPIRACIÓN: {activeOrder.timeframe}
-                  </div>
-                )}
+                </div>
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-white/10">
+                  <span className="text-gray-400">RELOJ EXPIRACIÓN EXNOVA:</span>
+                  <strong className="text-amber-300 text-sm">{expirationTimeStr}</strong>
+                </div>
                 {activeOrder.recommendation && (
-                  <div className="text-[11px] text-gray-200">
+                  <div className="text-[10px] text-gray-300 pt-1 border-t border-white/10">
                     {activeOrder.recommendation}
                   </div>
                 )}

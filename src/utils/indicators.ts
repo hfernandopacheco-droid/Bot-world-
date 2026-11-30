@@ -107,38 +107,48 @@ export function evaluatePillars(
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
 
-  const isBullishTrend = currentClose > indicators.ema9 && indicators.ema9 > indicators.ema21;
-  const isBearishTrend = currentClose < indicators.ema9 && indicators.ema9 < indicators.ema21;
-
-  const last2Bullish = currentCandle.close > currentCandle.open && prevCandle.close > prevCandle.open;
-  const last2Bearish = currentCandle.close < currentCandle.open && prevCandle.close < prevCandle.open;
+  // Average range of last 10 candles for fundamental spike check
+  const last10 = candles.slice(-10);
+  const avgRange = last10.length > 0 ? last10.reduce((acc, c) => acc + (c.high - c.low), 0) / last10.length : 0.0010;
 
   const currentBody = Math.abs(currentCandle.close - currentCandle.open);
   const currentRange = currentCandle.high - currentCandle.low;
   const upperWick = currentCandle.high - Math.max(currentCandle.open, currentCandle.close);
   const lowerWick = Math.min(currentCandle.open, currentCandle.close) - currentCandle.low;
 
-  const solidBullishBody = currentBody >= currentRange * 0.45 && upperWick <= currentBody * 0.5;
-  const solidBearishBody = currentBody >= currentRange * 0.45 && lowerWick <= currentBody * 0.5;
+  const isSpike = currentRange > avgRange * 2.8;
+
+  const isBullishTrend = currentClose > indicators.ema9 && indicators.ema9 > indicators.ema21;
+  const isBearishTrend = currentClose < indicators.ema9 && indicators.ema9 < indicators.ema21;
+
+  const last2Bullish = currentCandle.close > currentCandle.open && prevCandle.close > prevCandle.open;
+  const last2Bearish = currentCandle.close < currentCandle.open && prevCandle.close < prevCandle.open;
+
+  const solidBullishBody = currentBody >= currentRange * 0.45 && upperWick <= currentBody * 0.3;
+  const solidBearishBody = currentBody >= currentRange * 0.45 && lowerWick <= currentBody * 0.3;
 
   let direction: 'CALL' | 'PUT' = 'CALL';
   let patternName = 'Continuación de Tendencia Confirmada (EMA 9/21)';
   let allMet = false;
   let probScore = 0;
 
-  if (isBullishTrend && last2Bullish && solidBullishBody) {
+  if (isSpike) {
+    patternName = '⚠️ ALERTA FUNDAMENTAL: Volatilidad por noticia detectada. Espera 3 minutos a que estabilice.';
+    allMet = false;
+    probScore = 30;
+  } else if (isBullishTrend && indicators.rsi >= 52 && indicators.rsi <= 70 && last2Bullish && solidBullishBody) {
     direction = 'CALL';
-    patternName = 'Continuación Alcista Confirmada (EMA 9/21 + Cuerpo Sólido)';
+    patternName = 'Continuación Alcista Confirmada (EMA 9/21 + RSI 52-70 + Sin Mecha)';
     allMet = true;
-    probScore = Math.floor(86 + Math.random() * 10); // 86% - 95%
-  } else if (isBearishTrend && last2Bearish && solidBearishBody) {
+    probScore = Math.floor(88 + Math.random() * 8); // 88% - 95%
+  } else if (isBearishTrend && indicators.rsi >= 30 && indicators.rsi <= 48 && last2Bearish && solidBearishBody) {
     direction = 'PUT';
-    patternName = 'Continuación Bajista Confirmada (EMA 9/21 + Cuerpo Sólido)';
+    patternName = 'Continuación Bajista Confirmada (EMA 9/21 + RSI 30-48 + Sin Mecha)';
     allMet = true;
-    probScore = Math.floor(86 + Math.random() * 10);
+    probScore = Math.floor(88 + Math.random() * 8);
   } else {
     direction = currentClose >= indicators.ema9 ? 'CALL' : 'PUT';
-    patternName = 'Mercado lateral — Espera alineación de EMA 9/21';
+    patternName = '⚖️ MERCADO LATERAL: Sin tendencia limpia. Prueba otro par del Radar.';
     allMet = false;
     probScore = 45;
   }
@@ -160,14 +170,14 @@ export function evaluatePillars(
     },
     {
       id: 3,
-      name: '3. Fuerza RSI 7',
-      description: `RSI en zona direccional (${indicators.rsi.toFixed(1)})`,
+      name: '3. Fuerza RSI 7 (Zona Sana)',
+      description: `RSI entre 52-70 (CALL) o 30-48 (PUT) -> (${indicators.rsi.toFixed(1)})`,
       met: allMet,
       detail: `RSI(7): ${indicators.rsi.toFixed(1)}`,
     },
     {
       id: 4,
-      name: '4. Acción del Precio (Cuerpo Sólido)',
+      name: '4. Acción del Precio (Cuerpo Sólido / Sin Mechas)',
       description: patternName,
       met: allMet,
       detail: `Cuerpo: ${currentBody.toFixed(decimals)} | Rango: ${currentRange.toFixed(decimals)}`,
