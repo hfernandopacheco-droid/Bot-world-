@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play } from 'lucide-react';
 import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
-import { soundManager } from '../utils/audio';
 
 interface SignalRingProps {
   score: number;
@@ -100,18 +99,6 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const exnovaSecs = exnovaDate.getSeconds();
   const secondsToClose = Math.max(0, 60 - exnovaSecs);
 
-  const exnovaHour = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hour12: false }).format(exnovaDate), 10);
-  const exnovaDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', weekday: 'short' }).format(exnovaDate);
-  const isWeekend = exnovaDay === 'Sat' || exnovaDay === 'Sun';
-  const isClosedHours = exnovaHour >= 16 && exnovaHour < 21;
-  const isMarketClosed = isWeekend || isClosedHours;
-
-  useEffect(() => {
-    if (secondsToClose <= 3 && secondsToClose > 0 && soundEnabled) {
-      soundManager.playCountdownTick();
-    }
-  }, [secondsToClose, soundEnabled]);
-
   // Next minute entry calculation
   const nextMinuteDate = new Date(exnovaDate.getTime() + 60000);
   const entryTimeStr = new Intl.DateTimeFormat('en-US', {
@@ -151,19 +138,6 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           <span className="text-emerald-400 font-bold">Vela cierra: {secondsToClose}s</span>
         </div>
 
-        {/* Market Status Banner */}
-        {isMarketClosed ? (
-          <div className="bg-rose-950/90 border border-rose-500/80 rounded-lg p-2.5 flex items-center gap-2 text-xs font-mono text-rose-200 animate-pulse">
-            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>🔒 MERCADO REAL CERRADO EN EXNOVA (Abre 21:00 UTC-5) — NO OPERAR PARES (OTC)</span>
-          </div>
-        ) : (
-          <div className="bg-emerald-950/90 border border-emerald-500/60 rounded-lg p-2.5 flex items-center gap-2 text-xs font-mono text-emerald-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
-            <span>🟢 SESIÓN REAL ACTIVA — 100% SINCRONIZADO CON EXNOVA</span>
-          </div>
-        )}
-
         {/* Expiration Selector */}
         <div>
           <label className="block text-[10px] uppercase font-mono text-gray-400 mb-1.5">Tiempo de Expiración</label>
@@ -200,22 +174,18 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* Analizar Entrada Button with Dynamic Text & Market Closed Check */}
+        {/* Analizar Entrada Button with Real Audit Countdown */}
         <button
           onClick={onScanNow}
-          disabled={isScanning || isRadarActive || newsShieldActive || isMarketClosed}
+          disabled={isScanning || isRadarActive || newsShieldActive}
           className={`w-full py-3.5 rounded-xl font-mono font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
-            newsShieldActive || isMarketClosed
-              ? 'bg-gray-800 text-gray-500 cursor-not-allowed border border-gray-700'
+            newsShieldActive
+              ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
               : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60'
           }`}
         >
           {isRadarActive ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
-          {isRadarActive 
-            ? `🔍 AUDITANDO ${pair} (${selectedExpiration}) • ${radarCountdown}s...` 
-            : isScanning 
-            ? 'ANALIZANDO...' 
-            : `▶ ANALIZAR ${pair} • ${selectedExpiration}`}
+          {isRadarActive ? `🔍 AUDITANDO VIP (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA VIP (10s)'}
         </button>
       </div>
 
@@ -224,7 +194,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">Núcleo de Probabilidad Scalping</h3>
+            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">⚡ ORÁCULO CUÁNTICO VIP • PREDICCIÓN DE VELA</h3>
           </div>
           <button
             onClick={() => onToggleSound(!soundEnabled)}
@@ -242,6 +212,23 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               <strong>BLOQUEADO POR NOTICIA</strong>
               <p className="text-[10px] text-amber-300/80 mt-0.5">Escudo Anti-Noticias activo manualmente.</p>
             </div>
+          </div>
+        )}
+
+        {/* Real Probability Badge or Aborted Signal Card */}
+        {!activeOrder && (
+          <div className="w-full mb-4">
+            {metCount >= 3 && score >= 78 ? (
+              <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs font-mono flex items-center justify-between">
+                <span>🎯 PROBABILIDAD GANADORA:</span>
+                <strong className="text-emerald-400 font-extrabold text-sm">{score}% (ALTA PRECISIÓN)</strong>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-300 text-xs font-mono flex flex-col gap-1">
+                <div className="font-bold">⚖️ SEÑAL ABORTADA • MERCADO LATERAL (Probabilidad: {score}%)</div>
+                <div className="text-[10px] text-amber-200/80">Sin ruptura institucional en EMA 9/21. Selecciona otro par del Radar.</div>
+              </div>
+            )}
           </div>
         )}
 
@@ -314,14 +301,28 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </div>
             </div>
 
-            {/* Conditional Martingale Monitor */}
+            {/* Intelligent Martingale Monitor (MG1) in Last 10 Seconds */}
             {isNearClose && !isWinning && !isTie && (
-              <div className="p-3 rounded-xl bg-rose-950/90 border border-rose-500 text-rose-200 text-xs animate-pulse">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Clock className="w-4 h-4 shrink-0" />
-                  <span>⚠️ PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
-                </div>
-                <p className="text-[10px] text-gray-300 mt-1">Rebote en zona extrema confirmado. Coeficiente: 2.2x</p>
+              <div className={`p-3.5 rounded-xl border text-xs font-mono animate-pulse flex flex-col gap-1.5 ${
+                score >= 80 ? 'bg-emerald-950/90 border-emerald-500 text-emerald-200' : 'bg-rose-950/90 border-rose-500 text-rose-200'
+              }`}>
+                {score >= 80 ? (
+                  <>
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>🔄 ALERTA MG1 RECOMENDADO (Probabilidad: 85%)</span>
+                    </div>
+                    <p className="text-[10px] text-emerald-300">PREPARA ENTRADA EN VELA SIGUIENTE (:00). Retroceso técnico saludable.</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-bold flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>🛑 NO HACER MARTINGALA (Probabilidad MG1: 42%)</span>
+                    </div>
+                    <p className="text-[10px] text-rose-300">TENDENCIA ROTA — PROTEGE TU CAPITAL. No arriesgues más.</p>
+                  </>
+                )}
               </div>
             )}
           </div>

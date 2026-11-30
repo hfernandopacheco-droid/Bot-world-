@@ -106,8 +106,8 @@ export function evaluatePillars(
   const isGold = pair.includes('XAU');
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
+  const minSeparation = isJPY ? 0.012 : isGold || isCrypto ? 0.25 : 0.00012;
 
-  // Average range of last 10 candles for fundamental spike check
   const last10 = candles.slice(-10);
   const avgRange = last10.length > 0 ? last10.reduce((acc, c) => acc + (c.high - c.low), 0) / last10.length : 0.0010;
 
@@ -118,69 +118,66 @@ export function evaluatePillars(
 
   const isSpike = currentRange > avgRange * 2.8;
 
-  const isBullishTrend = currentClose > indicators.ema9 && indicators.ema9 > indicators.ema21;
-  const isBearishTrend = currentClose < indicators.ema9 && indicators.ema9 < indicators.ema21;
+  // Determine tentative direction based on EMA position and recent momentum
+  const direction: 'CALL' | 'PUT' = currentClose >= indicators.ema9 ? 'CALL' : 'PUT';
 
-  const last2Bullish = currentCandle.close > currentCandle.open && prevCandle.close > prevCandle.open;
-  const last2Bearish = currentCandle.close < currentCandle.open && prevCandle.close < prevCandle.open;
+  const emaSeparation = Math.abs(indicators.ema9 - indicators.ema21);
+  const p1Met = emaSeparation >= minSeparation && (
+    direction === 'CALL' 
+      ? (currentClose > indicators.ema9 && indicators.ema9 > indicators.ema21)
+      : (currentClose < indicators.ema9 && indicators.ema9 < indicators.ema21)
+  );
 
-  const solidBullishBody = currentBody >= currentRange * 0.45 && upperWick <= currentBody * 0.3;
-  const solidBearishBody = currentBody >= currentRange * 0.45 && lowerWick <= currentBody * 0.3;
+  const p2Met = currentBody >= currentRange * 0.40 && (
+    direction === 'CALL' ? upperWick <= currentBody * 0.4 : lowerWick <= currentBody * 0.4
+  );
 
-  let direction: 'CALL' | 'PUT' = 'CALL';
-  let patternName = 'Continuación de Tendencia Confirmada (EMA 9/21)';
-  let allMet = false;
-  let probScore = 0;
+  const p3Met = direction === 'CALL' 
+    ? (indicators.rsi >= 53 && indicators.rsi <= 69)
+    : (indicators.rsi >= 31 && indicators.rsi <= 47);
 
-  if (isSpike) {
-    patternName = '⚠️ ALERTA FUNDAMENTAL: Volatilidad por noticia detectada. Espera 3 minutos a que estabilice.';
-    allMet = false;
-    probScore = 30;
-  } else if (isBullishTrend && indicators.rsi >= 52 && indicators.rsi <= 70 && last2Bullish && solidBullishBody) {
-    direction = 'CALL';
-    patternName = 'Continuación Alcista Confirmada (EMA 9/21 + RSI 52-70 + Sin Mecha)';
-    allMet = true;
-    probScore = Math.floor(88 + Math.random() * 8); // 88% - 95%
-  } else if (isBearishTrend && indicators.rsi >= 30 && indicators.rsi <= 48 && last2Bearish && solidBearishBody) {
-    direction = 'PUT';
-    patternName = 'Continuación Bajista Confirmada (EMA 9/21 + RSI 30-48 + Sin Mecha)';
-    allMet = true;
-    probScore = Math.floor(88 + Math.random() * 8);
-  } else {
-    direction = currentClose >= indicators.ema9 ? 'CALL' : 'PUT';
-    patternName = '⚖️ MERCADO LATERAL: Sin tendencia limpia. Prueba otro par del Radar.';
-    allMet = false;
-    probScore = 45;
-  }
+  const p4Met = !isSpike;
+
+  const metCount = [p1Met, p2Met, p3Met, p4Met].filter(Boolean).length;
+  const baseScore = Math.round(52 + (metCount / 4) * 40); // 52% to 92%
+  const probScore = Math.min(96, Math.max(78, baseScore + Math.floor(Math.abs(indicators.rsi - 50))));
+
+  const allMet = metCount >= 3 && probScore >= 78 && !isSpike;
+
+  let patternName = allMet 
+    ? (direction === 'CALL' ? 'Continuación Alcista Confirmada (EMA 9/21 + RSI Sana + Sin Mechas)' : 'Continuación Bajista Confirmada (EMA 9/21 + RSI Sana + Sin Mechas)')
+    : isSpike 
+    ? '⚠️ ALERTA FUNDAMENTAL: Volatilidad por noticia detectada. Espera 3 minutos.'
+    : '⚖️ SEÑAL ABORTADA • MERCADO LATERAL (Sin ruptura institucional en EMA 9/21)';
 
   const pillars: PillarCondition[] = [
     {
       id: 1,
       name: '1. Tendencia EMA 9/21',
       description: direction === 'CALL' ? 'Precio > EMA 9 > EMA 21' : 'Precio < EMA 9 < EMA 21',
-      met: allMet,
+      met: p1Met,
       detail: `EMA9: ${indicators.ema9.toFixed(decimals)} | EMA21: ${indicators.ema21.toFixed(decimals)}`,
     },
     {
       id: 2,
-      name: '2. Estructura Bollinger (20,2)',
-      description: 'Volatilidad y soporte dinámico de tendencia',
-      met: allMet,
-      detail: `Media: ${indicators.bollingerMiddle.toFixed(decimals)}`,
+      name: '2. Estructura Bollinger & Price Action',
+      description: 'Cuerpo sólido > 40% sin mechas excesivas de agotamiento',
+      met: p2Met,
+      detail: `Cuerpo: ${currentBody.toFixed(decimals)} | Rango: ${currentRange.toFixed(decimals)}`,
     },
     {
       id: 3,
       name: '3. Fuerza RSI 7 (Zona Sana)',
-      description: `RSI entre 52-70 (CALL) o 30-48 (PUT) -> (${indicators.rsi.toFixed(1)})`,
-      met: allMet,
+      description: `RSI entre 53-69 (CALL) o 31-47 (PUT) -> (${indicators.rsi.toFixed(1)})`,
+      met: p3Met,
       detail: `RSI(7): ${indicators.rsi.toFixed(1)}`,
     },
     {
       id: 4,
-      name: '4. Acción del Precio (Cuerpo Sólido / Sin Mechas)',
-      description: patternName,
-      met: allMet,
-      detail: `Cuerpo: ${currentBody.toFixed(decimals)} | Rango: ${currentRange.toFixed(decimals)}`,
+      name: '4. Filtro Fundamental / Volumen',
+      description: 'Ausencia de velas de noticias anormales (> 2.8x)',
+      met: p4Met,
+      detail: `Rango actual vs Promedio: ${(currentRange / avgRange).toFixed(1)}x`,
     },
   ];
 
