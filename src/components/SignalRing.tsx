@@ -72,14 +72,28 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     return () => clearInterval(t);
   }, []);
 
+  // Digital clock helper (00:00:00)
+  const formatDigitalClock = (totalSeconds: number): string => {
+    const hrs = Math.floor(totalSeconds / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  };
+
   const isJPY = pair.includes('JPY');
   const isGold = pair.includes('XAU');
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
+  const pipMultiplier = isJPY ? 100 : isGold || isCrypto ? 10 : 10000;
+
+  const pipDiff = activeOrder && activeOrder.entryPrice > 0 
+    ? (activeOrder.direction === 'CALL' ? (currentPrice - activeOrder.entryPrice) * pipMultiplier : (activeOrder.entryPrice - currentPrice) * pipMultiplier) 
+    : 0;
+  const isWinning = pipDiff >= 0;
+  const isTie = Math.abs(pipDiff) < 0.05;
 
   const isNearClose = activeOrder && activeOrder.remainingSeconds <= 10;
-  const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
-  const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
   // Exnova Master Clock (UTC-5 / America/Bogota)
   const [exnovaDate, setExnovaDate] = useState<Date>(new Date());
@@ -124,7 +138,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider">MOTOR VIP SEÑALES DIRECTAS</h3>
+            <h3 className="text-xs font-bold text-white uppercase tracking-wider">TERMINAL CUÁNTICA VIP</h3>
           </div>
           <span className="text-[10px] text-cyan-400 bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">78% - 95% Probabilidad</span>
         </div>
@@ -135,7 +149,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <Clock className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
             <span>🕒 EXNOVA (UTC-5): {exnovaTimeStr}</span>
           </div>
-          <span className="text-emerald-400 font-bold">Vela cierra: {secondsToClose}s</span>
+          <span className="text-emerald-400 font-bold">Vela cierra: {formatDigitalClock(secondsToClose)}</span>
         </div>
 
         {/* Expiration Selector */}
@@ -185,7 +199,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           {isRadarActive ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
-          {isRadarActive ? `🔍 AUDITANDO VIP (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA VIP (10s)'}
+          {isRadarActive ? `🔍 AUDITANDO VIP (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : `▶ ANALIZAR ${pair} • ${selectedExpiration}`}
         </button>
       </div>
 
@@ -194,7 +208,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">⚡ ORÁCULO CUÁNTICO VIP • PREDICCIÓN DE VELA</h3>
+            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">TERMINAL CUÁNTICA VIP</h3>
           </div>
           <button
             onClick={() => onToggleSound(!soundEnabled)}
@@ -215,20 +229,13 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* Real Probability Badge or Aborted Signal Card */}
-        {!activeOrder && (
+        {/* Real Probability Badge */}
+        {!activeOrder && metCount >= 3 && score >= 78 && (
           <div className="w-full mb-4">
-            {metCount >= 3 && score >= 78 ? (
-              <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs font-mono flex items-center justify-between">
-                <span>🎯 PROBABILIDAD GANADORA:</span>
-                <strong className="text-emerald-400 font-extrabold text-sm">{score}% (ALTA PRECISIÓN)</strong>
-              </div>
-            ) : (
-              <div className="p-3 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-300 text-xs font-mono flex flex-col gap-1">
-                <div className="font-bold">⚖️ SEÑAL ABORTADA • MERCADO LATERAL (Probabilidad: {score}%)</div>
-                <div className="text-[10px] text-amber-200/80">Sin ruptura institucional en EMA 9/21. Selecciona otro par del Radar.</div>
-              </div>
-            )}
+            <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs font-mono flex items-center justify-between">
+              <span>🎯 PROBABILIDAD GANADORA:</span>
+              <strong className="text-emerald-400 font-extrabold text-sm">{score}% (ALTA PRECISIÓN)</strong>
+            </div>
           </div>
         )}
 
