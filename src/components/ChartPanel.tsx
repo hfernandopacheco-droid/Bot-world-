@@ -41,7 +41,7 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     return () => clearInterval(timer);
   }, []);
 
-  // Timezone exact offset formatter (UTC source timestamps)
+  // Timezone exact offset formatter
   const formatTimeWithTimezone = (utcUnixSeconds: number, tz: 'auto' | 'utc-5' | 'utc0'): string => {
     let offsetSeconds = 3600; // Auto: Poland UTC+1 (+1h)
     if (tz === 'utc-5') offsetSeconds = -18000; // Exnova UTC-5 (-5h)
@@ -142,7 +142,6 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     };
   }, [isJPY, decimals, minMove, timezone]);
 
-  // Update chart data whenever candles change
   useEffect(() => {
     if (!candles || candles.length === 0) return;
     if (!candlestickSeriesRef.current) return;
@@ -217,12 +216,15 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
   return (
     <div className="flex-1 flex flex-col bg-[#131722] rounded-xl border border-[#1E222D] overflow-hidden relative shadow-xl">
-      {/* Chart Top Header with Timezone Selector and Candle Timer */}
+      {/* Chart Top Header with Interbank Feed Transparency Indicator */}
       <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-[#0B0E14] border-b border-[#1E222D] font-mono text-xs gap-3">
         <div className="flex items-center gap-4">
           <span className="font-bold text-white tracking-wider">{pair}</span>
           <span className="text-cyan-400">TF: {timeframe}</span>
           <span className="text-gray-400">Precio Actual: <strong className="text-white">{currentPrice.toFixed(decimals)}</strong></span>
+          <span className="text-[10px] text-emerald-400/90 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-800/40 hidden sm:inline">
+            Feed Interbancario • Sync 12s
+          </span>
         </div>
 
         <div className="flex items-center gap-4">

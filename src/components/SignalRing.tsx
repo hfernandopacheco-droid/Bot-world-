@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play, ChevronDown, ChevronUp, Radar } from 'lucide-react';
 import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
 
@@ -42,10 +42,18 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   radarCountdown,
 }) => {
   const [expandedPillarId, setExpandedPillarId] = useState<number | null>(null);
+  const [secondsToClose, setSecondsToClose] = useState<number>(60);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      setSecondsToClose(60 - now.getSeconds());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  // Progress ring during radar reflects confirmed pillars (25% each) or countdown proportion
   const metCount = pillars.filter((p) => p.met).length;
   const progressPercent = isRadarActive ? (metCount / 4) * 100 : score;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
@@ -56,6 +64,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const isNearClose = activeOrder && activeOrder.remainingSeconds <= 10;
   const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
   const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
+
+  // Execution timing instruction based on seconds to candle close
+  const isNowAction = secondsToClose <= 3 || secondsToClose >= 50;
 
   const getShortName = (id: number, name: string) => {
     switch (id) {
@@ -140,7 +151,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* If Active Order: Show Live Semaphore Card */}
+        {/* If Active Order: Show Live Semaphore Card with Execution Timing Tag */}
         {activeOrder ? (
           <div className="w-full flex flex-col gap-4 font-mono">
             <div className={`p-4 rounded-xl border flex flex-col gap-3 transition-colors duration-300 ${
@@ -165,6 +176,15 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                   <span>{activeOrder.direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}</span>
                 </div>
                 <span className="text-xl font-bold">{activeOrder.remainingSeconds}s</span>
+              </div>
+
+              {/* Execution Timing Instruction for Exnova */}
+              <div className={`mt-1 p-2 rounded text-center text-[11px] font-bold border ${
+                isNowAction
+                  ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200 animate-pulse'
+                  : 'bg-black/30 border-white/20 text-cyan-200'
+              }`}>
+                {isNowAction ? '⚡ ¡EJECUTAR AHORA EN EXNOVA!' : '⏳ PREPARAR CLIC — ENTRAR AL INICIAR LA SIGUIENTE VELA (:00s)'}
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/20">
