@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createChart, IChartApi, ISeriesApi, CandlestickData, LineData, CandlestickSeries, LineSeries } from 'lightweight-charts';
 import { Candle, ForexPair, Timeframe, SignalOrder } from '../types';
 
@@ -20,14 +20,29 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
   const bbLowerSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const entryLineRef = useRef<ISeriesApi<'Line'> | null>(null);
 
+  const [candleTimer, setCandleTimer] = useState<string>('00:00s');
+  const [isClosingSoon, setIsClosingSoon] = useState<boolean>(false);
+
   const isJPY = pair.includes('JPY');
   const decimals = isJPY ? 3 : 5;
   const minMove = isJPY ? 0.001 : 0.00001;
 
+  // Candle close timer
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      const seconds = now.getSeconds();
+      const remainingSeconds = 60 - seconds;
+      const formatted = `00:${remainingSeconds < 10 ? '0' : ''}${remainingSeconds}s`;
+      setCandleTimer(formatted);
+      setIsClosingSoon(remainingSeconds <= 5);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    // Create chart with attributionLogo: false to remove TV watermark
     const chart = createChart(chartContainerRef.current, {
       layout: {
         background: { color: '#0B0E14' },
@@ -109,7 +124,6 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     };
   }, [isJPY, decimals, minMove]);
 
-  // Update chart data whenever candles change
   useEffect(() => {
     if (!candles || candles.length === 0) return;
     if (!candlestickSeriesRef.current) return;
@@ -184,12 +198,22 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
   return (
     <div className="flex-1 flex flex-col bg-[#131722] rounded-xl border border-[#1E222D] overflow-hidden relative shadow-xl">
-      {/* Chart Top Bar Header (Cleaned: removed color dots legend per instructions) */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-[#0B0E14] border-b border-[#1E222D] font-mono text-xs">
+      {/* Chart Top Bar Header with Candle Timer */}
+      <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-[#0B0E14] border-b border-[#1E222D] font-mono text-xs gap-3">
         <div className="flex items-center gap-4">
           <span className="font-bold text-white tracking-wider">{pair}</span>
           <span className="text-cyan-400">TF: {timeframe}</span>
           <span className="text-gray-400">Precio Actual: <strong className="text-white">{currentPrice.toFixed(decimals)}</strong></span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-gray-400">Cierre Vela:</span>
+          <span className={`px-2 py-0.5 rounded border font-bold ${
+            isClosingSoon
+              ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400 animate-pulse text-sm'
+              : 'bg-[#1E222D] border-gray-700 text-white'
+          }`}>
+            {candleTimer}
+          </span>
         </div>
       </div>
 
