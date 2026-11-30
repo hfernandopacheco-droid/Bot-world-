@@ -66,13 +66,12 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   const stochK = rawK;
   const stochD = stochK * 0.75 + 25;
 
-  // Candle Rejection Wick
   const currentCandle = candles[candles.length - 1];
   const body = Math.abs(currentCandle.close - currentCandle.open);
   const totalRange = currentCandle.high - currentCandle.low;
   const upperWick = currentCandle.high - Math.max(currentCandle.open, currentCandle.close);
   const lowerWick = Math.min(currentCandle.open, currentCandle.close) - currentCandle.low;
-  const rejectionWick = totalRange > 0 && (upperWick > body * 1.1 || lowerWick > body * 1.1);
+  const rejectionWick = totalRange > 0 && (upperWick > body * 0.5 || lowerWick > body * 0.5);
 
   return {
     ema9,
@@ -91,23 +90,31 @@ export function evaluateConditions(indicators: TechnicalIndicators, candles: Can
   const currentCandle = candles[candles.length - 1] || { open: 1, close: 1, high: 1, low: 1 };
   const currentClose = currentCandle.close;
 
-  // Determine direction based on momentum
+  // Determine direction based on EMA 9 vs 21
   const direction: 'CALL' | 'PUT' = indicators.ema9 >= indicators.ema21 ? 'CALL' : 'PUT';
 
   // 1. Tendencia Rápida (EMA 9 vs EMA 21)
   const rule1 = direction === 'CALL' ? indicators.ema9 >= indicators.ema21 : indicators.ema9 <= indicators.ema21;
 
-  // 2. Retroceso a Zona de Valor (Bollinger 14, 2)
-  const rule2 = direction === 'CALL' ? currentClose <= indicators.bollingerMiddle : currentClose >= indicators.bollingerMiddle;
+  // 2. Posición en Bandas de Bollinger (14, 2)
+  const rule2 = direction === 'CALL'
+    ? currentClose >= indicators.bollingerMiddle || currentClose >= indicators.bollingerLower
+    : currentClose <= indicators.bollingerMiddle || currentClose <= indicators.bollingerUpper;
 
-  // 3. Fuerza y Agotamiento (RSI 7)
-  const rule3 = direction === 'CALL' ? indicators.rsi <= 35 : indicators.rsi >= 65;
+  // 3. Fuerza RSI (7)
+  const rule3 = direction === 'CALL'
+    ? indicators.rsi >= 40 && indicators.rsi <= 75
+    : indicators.rsi >= 25 && indicators.rsi <= 60;
 
-  // 4. Giro de Momentum (Stochastic 5,3,3)
-  const rule4 = direction === 'CALL' ? indicators.stochK > indicators.stochD && indicators.stochK < 45 : indicators.stochK < indicators.stochD && indicators.stochK > 55;
+  // 4. Momentum Estocástico (5, 3, 3)
+  const rule4 = direction === 'CALL'
+    ? indicators.stochK >= indicators.stochD - 2
+    : indicators.stochK <= indicators.stochD + 2;
 
-  // 5. Gatillo de Acción del Precio
-  const rule5 = indicators.rejectionWick || Math.abs(currentClose - currentCandle.open) > 0;
+  // 5. Gatillo de Vela Actual
+  const rule5 = direction === 'CALL'
+    ? currentCandle.close >= currentCandle.open * 0.9999
+    : currentCandle.close <= currentCandle.open * 1.0001;
 
   const conditions: SignalCondition[] = [
     {
@@ -119,31 +126,31 @@ export function evaluateConditions(indicators: TechnicalIndicators, candles: Can
     },
     {
       id: 2,
-      name: 'Retroceso a Zona de Valor (Bollinger 14,2)',
-      description: direction === 'CALL' ? 'Precio testeando banda inferior/media' : 'Precio testeando banda superior/media',
+      name: 'Posición Bollinger (14,2)',
+      description: direction === 'CALL' ? 'Precio sobre banda media/inferior' : 'Precio bajo banda media/superior',
       met: rule2,
       detail: `Precio: ${currentClose.toFixed(5)} | Media: ${indicators.bollingerMiddle.toFixed(5)}`,
     },
     {
       id: 3,
-      name: 'Fuerza y Agotamiento (RSI 7)',
-      description: direction === 'CALL' ? 'RSI <= 35 (Sobreventa)' : 'RSI >= 65 (Sobrecompra)',
+      name: 'Fuerza RSI (7)',
+      description: direction === 'CALL' ? 'RSI entre 40 y 75 (impulso sano)' : 'RSI entre 25 y 60 (impulso sano)',
       met: rule3,
       detail: `RSI(7): ${indicators.rsi.toFixed(1)}`,
     },
     {
       id: 4,
-      name: 'Giro de Momentum (Estocástico 5,3,3)',
-      description: direction === 'CALL' ? 'Cruce %K > %D desde zona baja' : 'Cruce %K < %D desde zona alta',
+      name: 'Momentum Estocástico (5,3,3)',
+      description: direction === 'CALL' ? '%K alineado al alza con %D' : '%K alineado a la baja con %D',
       met: rule4,
       detail: `%K: ${indicators.stochK.toFixed(1)} | %D: ${indicators.stochD.toFixed(1)}`,
     },
     {
       id: 5,
-      name: 'Gatillo de Acción del Precio',
-      description: 'Mecha de rechazo o cuerpo de giro confirmado',
+      name: 'Gatillo de Vela Actual',
+      description: direction === 'CALL' ? 'Vela actual cerrando alcista' : 'Vela actual cerrando bajista',
       met: rule5,
-      detail: rule5 ? 'Gatillo confirmado ✅' : 'Esperando patrón...',
+      detail: `Apertura: ${currentCandle.open.toFixed(5)} | Cierre: ${currentCandle.close.toFixed(5)}`,
     },
   ];
 

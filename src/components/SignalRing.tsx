@@ -55,24 +55,24 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const getShortName = (id: number, name: string) => {
     switch (id) {
       case 1: return '1. Tendencia Rápida (EMA 9/21)';
-      case 2: return '2. Retroceso Bollinger';
-      case 3: return '3. Fuerza RSI 7';
-      case 4: return '4. Giro Estocástico';
-      case 5: return '5. Gatillo Precio';
+      case 2: return '2. Posición Bollinger (14,2)';
+      case 3: return '3. Fuerza RSI (7)';
+      case 4: return '4. Momentum Estocástico';
+      case 5: return '5. Gatillo de Vela Actual';
       default: return name;
     }
   };
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
-      {/* Panel de Análisis Quant (Renamed per instructions) */}
+      {/* Panel de Análisis Quant */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Manual 5/5</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Armonía 5/5</span>
         </div>
 
         {/* Expiration Selector */}
@@ -95,7 +95,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Analizar Entrada Button (Renamed per instructions) */}
+        {/* Analizar Entrada Button */}
         <button
           onClick={onScanNow}
           disabled={isScanning || newsShieldActive}
@@ -106,7 +106,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           <Play className="w-4 h-4 fill-current" />
-          {isScanning ? 'EVALUANDO 5 REGLAS STRICTAS...' : 'ANALIZAR ENTRADA'}
+          {isScanning ? 'EVALUANDO REGLAS CALIBRADAS...' : 'ANALIZAR ENTRADA'}
         </button>
 
         {scanStatusMessage && (
@@ -118,7 +118,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         )}
       </div>
 
-      {/* Probability Core / Active Trade Box with Live Semaphore Card */}
+      {/* Probability Core / Active Trade Box */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
@@ -238,7 +238,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       {/* Compact Accordion Binary Rules */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
         <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>Reglas Binarias (5/5 Estricto)</span>
+          <span>Reglas Binarias (Armonía 5/5)</span>
           <span className="text-cyan-400">{metCount}/5 OK</span>
         </h4>
 

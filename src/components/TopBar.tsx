@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download, ChevronDown } from 'lucide-react';
+import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download, ChevronDown, Flame } from 'lucide-react';
 import { ForexPair, Timeframe } from '../types';
 
 interface TopBarProps {
@@ -13,6 +13,10 @@ interface TopBarProps {
   onToggleNewsShield: (active: boolean) => void;
   onOpenSettings: () => void;
   onOpenBacktest: () => void;
+  pairStrengths: Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>;
+  bestPair: ForexPair;
+  onSelectBestPair: () => void;
+  isScanningStrengths: boolean;
 }
 
 const PAIRS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY'];
@@ -29,6 +33,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleNewsShield,
   onOpenSettings,
   onOpenBacktest,
+  pairStrengths,
+  bestPair,
+  onSelectBestPair,
+  isScanningStrengths,
 }) => {
   const [currentTime, setCurrentTime] = useState<string>('');
   const [progressPercent, setProgressPercent] = useState<number>(0);
@@ -107,23 +115,38 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Zone 2: Dropdown Pair Selector & Timeframes */}
+      {/* Zone 2: Dropdown Pair Selector, Best Pair Button & Timeframes */}
       <div className="flex flex-wrap items-center justify-center gap-3">
-        {/* Compact Dropdown Select for Pairs */}
+        {/* Compact Dropdown Select for Pairs with Strength Indicator */}
         <div className="relative">
           <select
             value={selectedPair}
             onChange={(e) => onSelectPair(e.target.value as ForexPair)}
             className="appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3 py-2 pr-8 focus:border-cyan-500 focus:outline-none cursor-pointer"
           >
-            {PAIRS.map((pair) => (
-              <option key={pair} value={pair} className="bg-[#131722] text-white">
-                {pair} (Binarias)
-              </option>
-            ))}
+            {PAIRS.map((pair) => {
+              const str = pairStrengths[pair];
+              const tag = str ? (str.type !== 'Lateral' ? '🔥 Tendencia Alta' : '⚖️ Lateral') : '';
+              return (
+                <option key={pair} value={pair} className="bg-[#131722] text-white">
+                  {pair} {tag}
+                </option>
+              );
+            })}
           </select>
           <ChevronDown className="w-4 h-4 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
+
+        {/* Best Pair Button */}
+        <button
+          onClick={onSelectBestPair}
+          disabled={isScanningStrengths}
+          className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/50 hover:bg-amber-500/30 text-amber-300 px-3 py-2 rounded-lg text-xs font-mono font-bold transition shadow-md shadow-amber-950/40"
+          title="Seleccionar automáticamente el par con tendencia más fuerte"
+        >
+          <Flame className="w-3.5 h-3.5 text-amber-400 animate-bounce" />
+          <span>{isScanningStrengths ? 'Analizando Pares...' : `🔥 Mejor Par: ${bestPair}`}</span>
+        </button>
 
         {/* Timeframe Selector */}
         <div className="flex items-center bg-[#0B0E14] border border-[#1E222D] rounded-lg p-1">
@@ -143,7 +166,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Zone 3: Clock, News Shield, Backtest, Settings, PWA Install */}
       <div className="flex items-center gap-3 w-full lg:w-auto justify-end">
-        {/* Clock & Candle Progress */}
         <div className="hidden sm:flex flex-col items-end font-mono">
           <div className="text-sm font-bold text-white tracking-wider flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
@@ -154,7 +176,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </div>
 
-        {/* News Shield Toggle Button */}
         <button
           onClick={() => onToggleNewsShield(!newsShieldActive)}
           title="Escudo Anti-Noticias"
@@ -168,7 +189,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden xl:inline">Escudo</span>
         </button>
 
-        {/* Backtest Modal Button */}
         <button
           onClick={onOpenBacktest}
           title="Backtest 30 Días"
@@ -177,7 +197,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <BarChart3 className="w-4 h-4" />
         </button>
 
-        {/* Settings Button */}
         <button
           onClick={onOpenSettings}
           title="Configuración API y Audio"
@@ -186,7 +205,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Settings className="w-4 h-4" />
         </button>
 
-        {/* PWA Install Button */}
         {!isInstalled && (
           <button
             onClick={handleInstallClick}

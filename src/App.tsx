@@ -10,6 +10,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { BacktestModal } from './components/BacktestModal';
 import confetti from 'canvas-confetti';
 
+const MAIN_PAIRS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY'];
+
 export default function App() {
   const [selectedPair, setSelectedPair] = useState<ForexPair>('EUR/USD');
   const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1M');
@@ -50,6 +52,20 @@ export default function App() {
   const [scannedScore, setScannedScore] = useState<number>(0);
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
   const [scannedConditions, setScannedConditions] = useState<any[]>([]);
+
+  // Trend strength detector state
+  const [pairStrengths, setPairStrengths] = useState<Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>>({
+    'EUR/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'GBP/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'USD/JPY': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'EUR/JPY': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'AUD/USD': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'USD/CAD': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'EUR/GBP': { type: 'Lateral', label: 'Lateral ⚖️' },
+    'GBP/JPY': { type: 'Lateral', label: 'Lateral ⚖️' },
+  });
+  const [bestPair, setBestPair] = useState<ForexPair>('EUR/USD');
+  const [isScanningStrengths, setIsScanningStrengths] = useState<boolean>(false);
 
   // 30-day backtest mock data
   const [backtestDays] = useState<BacktestDay[]>(() => {
@@ -104,7 +120,71 @@ export default function App() {
     return generated;
   }, []);
 
-  // Fetch or simulate market data and reset score on timeframe/pair change
+  // Scan trend strengths for main 4 pairs (4 API calls max)
+  const scanTrendStrengths = useCallback(async () => {
+    setIsScanningStrengths(true);
+    const newStrengths = { ...pairStrengths };
+    let foundBest: ForexPair = selectedPair;
+    let maxScore = -1;
+
+    for (const pair of MAIN_PAIRS) {
+      try {
+        let pairCandles: Candle[] = [];
+        if (apiKey.trim()) {
+          const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${pair}&interval=1min&outputsize=50&apikey=${apiKey.trim()}`);
+          const data = await res.json();
+          if (data && data.status === 'ok' && data.values) {
+            pairCandles = data.values.reverse().map((v: any) => ({
+              time: new Date(v.datetime).getTime(),
+              open: parseFloat(v.open),
+              high: parseFloat(v.high),
+              low: parseFloat(v.low),
+              close: parseFloat(v.close),
+              volume: parseFloat(v.volume || '100'),
+            }));
+          }
+        }
+        if (pairCandles.length === 0) {
+          pairCandles = generateSimulationCandles(pair, '1M');
+        }
+
+        const ind = calculateIndicators(pairCandles);
+        let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
+        let scoreVal = 0;
+
+        if (ind.ema9 > ind.ema21 && ind.rsi >= 52 && ind.rsi <= 72) {
+          strengthType = 'Alcista';
+          scoreVal = Math.abs(ind.ema9 - ind.ema21) * 1000 + (ind.rsi - 50);
+        } else if (ind.ema9 < ind.ema21 && ind.rsi >= 28 && ind.rsi <= 48) {
+          strengthType = 'Bajista';
+          scoreVal = Math.abs(ind.ema9 - ind.ema21) * 1000 + (50 - ind.rsi);
+        }
+
+        newStrengths[pair] = {
+          type: strengthType,
+          label: strengthType === 'Alcista' ? 'Alcista Fuerte 🔥' : strengthType === 'Bajista' ? 'Bajista Fuerte 🔥' : 'Lateral ⚖️',
+        };
+
+        if (strengthType !== 'Lateral' && scoreVal > maxScore) {
+          maxScore = scoreVal;
+          foundBest = pair;
+        }
+      } catch {
+        // keep default
+      }
+    }
+
+    setPairStrengths(newStrengths);
+    setBestPair(foundBest);
+    setIsScanningStrengths(false);
+  }, [apiKey, generateSimulationCandles, selectedPair, pairStrengths]);
+
+  // Initial strength scan on mount
+  useEffect(() => {
+    scanTrendStrengths();
+  }, []);
+
+  // Fetch or simulate market data for selected pair & timeframe
   const fetchMarketData = useCallback(async () => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
@@ -160,7 +240,7 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
 
-  // Synchronize on pair or timeframe change (Reset to 0% rest)
+  // Synchronize on pair or timeframe change
   useEffect(() => {
     setScannedScore(0);
     setScannedConditions([]);
@@ -179,7 +259,7 @@ export default function App() {
     return () => clearInterval(tickInterval);
   }, [selectedPair]);
 
-  // Strict 5/5 Sequential Scan Handler (300ms transition per rule)
+  // Strict 5/5 Sequential Scan Handler
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setIsScanning(true);
@@ -192,7 +272,6 @@ export default function App() {
     const freshIndicators = calculateIndicators(candles);
     const freshEval = evaluateConditions(freshIndicators, candles);
 
-    // Sequential animation of rules 1 to 5 (300ms each)
     let currentStep = 0;
     const interval = setInterval(() => {
       currentStep++;
@@ -207,7 +286,6 @@ export default function App() {
         clearInterval(interval);
         setIsScanning(false);
 
-        // Strict 5/5 Rule
         if (freshEval.allMet) {
           setScannedScore(100);
           setScannedDirection(freshEval.direction);
@@ -243,7 +321,7 @@ export default function App() {
     }, 3000 / 5);
   };
 
-  // Active Order Timer & Evaluation (Automatic reset to 0% rest when finished)
+  // Active Order Timer & Evaluation
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -286,7 +364,6 @@ export default function App() {
             return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
           });
 
-          // Reset score to 0 on finish
           setScannedScore(0);
           setScannedConditions([]);
           setScanStatusMessage(null);
@@ -300,9 +377,17 @@ export default function App() {
     return () => clearInterval(timer);
   }, [activeOrder, currentPrice, soundEnabled]);
 
+  const handleSelectBestPair = () => {
+    setSelectedPair(bestPair);
+    setScannedScore(0);
+    setScannedConditions([]);
+    setScanStatusMessage(null);
+    scanTrendStrengths();
+  };
+
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Top Bar */}
+      {/* Top Bar with Best Pair Detector */}
       <TopBar
         selectedPair={selectedPair}
         onSelectPair={setSelectedPair}
@@ -314,6 +399,10 @@ export default function App() {
         onToggleNewsShield={setNewsShieldActive}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenBacktest={() => setIsBacktestOpen(true)}
+        pairStrengths={pairStrengths}
+        bestPair={bestPair}
+        onSelectBestPair={handleSelectBestPair}
+        isScanningStrengths={isScanningStrengths}
       />
 
       {/* Main Content Grid */}
@@ -329,10 +418,10 @@ export default function App() {
           score={scannedScore}
           conditions={scannedConditions.length > 0 ? scannedConditions : [
             { id: 1, name: 'Tendencia Rápida (EMA 9 vs EMA 21)', description: '', met: false, detail: '' },
-            { id: 2, name: 'Retroceso a Zona de Valor', description: '', met: false, detail: '' },
-            { id: 3, name: 'Fuerza y Agotamiento (RSI 7)', description: '', met: false, detail: '' },
-            { id: 4, name: 'Giro de Momentum', description: '', met: false, detail: '' },
-            { id: 5, name: 'Gatillo de Acción del Precio', description: '', met: false, detail: '' },
+            { id: 2, name: 'Posición Bollinger (14,2)', description: '', met: false, detail: '' },
+            { id: 3, name: 'Fuerza RSI (7)', description: '', met: false, detail: '' },
+            { id: 4, name: 'Momentum Estocástico (5,3,3)', description: '', met: false, detail: '' },
+            { id: 5, name: 'Gatillo de Vela Actual', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
           activeOrder={activeOrder}
