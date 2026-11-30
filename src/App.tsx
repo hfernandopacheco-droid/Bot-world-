@@ -533,28 +533,23 @@ export default function App() {
           currentPrice={currentPrice}
         />
         <SignalRing
-          score={scannedScore}
-          pillars={scannedPillars.length > 0 ? scannedPillars : [
-            { id: 1, name: '1. Impulso EMA 9', description: '', met: false, detail: '' },
-            { id: 2, name: '2. Agotamiento Bollinger (20,2)', description: '', met: false, detail: '' },
-            { id: 3, name: '3. Fuerza RSI 5/7', description: '', met: false, detail: '' },
-            { id: 4, name: '4. Acción del Precio', description: '', met: false, detail: '' },
-          ]}
-          direction={scannedDirection}
-          activeOrder={activeOrder}
-          newsShieldActive={newsShieldActive}
-          soundEnabled={soundEnabled}
-          onToggleSound={setSoundEnabled}
           pair={selectedPair}
           timeframe={selectedTimeframe}
-          currentPrice={currentPrice}
-          onScanNow={handleScanNow}
           selectedExpiration={selectedExpiration}
           onSelectExpiration={setSelectedExpiration}
-          scanStatusMessage={scanStatusMessage}
-          isScanning={isScanning}
-          isRadarActive={isRadarActive}
-          radarCountdown={radarCountdown}
+          currentPrice={currentPrice}
+          apiKey={apiKey}
+          soundEnabled={soundEnabled}
+          onToggleSound={setSoundEnabled}
+          newsShieldActive={newsShieldActive}
+          onAddHistory={(rec) => setHistory((h) => [rec, ...h])}
+          onUpdateBalance={(resultRes) => {
+            setDemoBalanceHistory((b) => {
+              const lastBal = b[b.length - 1]?.balance || 10000;
+              const diff = resultRes.includes('GANADA') ? 85 : -100;
+              return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
+            });
+          }}
           g1PendingOrder={g1PendingOrder}
           onActivateG1={handleActivateG1}
         />
