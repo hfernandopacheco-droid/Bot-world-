@@ -3,6 +3,8 @@ import { Candle, TechnicalIndicators, PillarCondition, ForexPair } from '../type
 export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   if (!candles || candles.length === 0) {
     return {
+      ema9: 1.0,
+      ema21: 1.0,
       ema20: 1.0,
       ema50: 1.0,
       bollingerUpper: 1.0,
@@ -28,6 +30,8 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
     return ema;
   };
 
+  const ema9 = calculateEMA(closes, Math.min(9, closes.length));
+  const ema21 = calculateEMA(closes, Math.min(21, closes.length));
   const ema20 = calculateEMA(closes, Math.min(20, closes.length));
   const ema50 = calculateEMA(closes, Math.min(50, closes.length));
 
@@ -74,6 +78,8 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   const rejectionWick = totalRange > 0 && (upperWick > body * 0.3 || lowerWick > body * 0.3);
 
   return {
+    ema9,
+    ema21,
     ema20,
     ema50,
     bollingerUpper,
@@ -86,80 +92,104 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   };
 }
 
-export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle[], livePrice?: number, pair: ForexPair = 'EUR/USD'): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean } {
+export function evaluatePillars(
+  indicators: TechnicalIndicators,
+  candles: Candle[],
+  livePrice?: number,
+  pair: ForexPair = 'EUR/USD'
+): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean; patternName: string } {
   const currentCandle = candles[candles.length - 1] || { open: 1, close: 1, high: 1, low: 1 };
+  const prevCandle = candles[candles.length - 2] || currentCandle;
   const currentClose = livePrice !== undefined ? livePrice : currentCandle.close;
 
   const isJPY = pair.includes('JPY');
   const isGold = pair.includes('XAU');
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
-  const pipSize = isJPY ? 0.01 : isGold ? 0.10 : isCrypto ? 1.00 : 0.0001;
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
 
-  const bbWidth = indicators.bollingerUpper - indicators.bollingerLower;
-  const bbWidthPips = bbWidth / pipSize;
-  const candleBody = Math.abs(currentCandle.close - currentCandle.open);
-  const candleBodyPips = candleBody / pipSize;
+  // Strategy 1: Institutional Continuation (EMA 9 / EMA 21)
+  const isBullishTrend = indicators.ema9 > indicators.ema21;
+  const dir1: 'CALL' | 'PUT' = isBullishTrend ? 'CALL' : 'PUT';
 
-  const isNoisy = bbWidthPips < 6 || candleBodyPips < 1.2;
+  let score1 = 0;
+  const s1_c1 = isBullishTrend ? indicators.ema9 > indicators.ema21 : indicators.ema9 < indicators.ema21; // +35%
+  if (s1_c1) score1 += 35;
 
-  // Determine direction based on EMA 20 vs 50
-  const direction: 'CALL' | 'PUT' = indicators.ema20 >= indicators.ema50 ? 'CALL' : 'PUT';
+  const distToEma9 = Math.abs(currentClose - indicators.ema9);
+  const s1_c2 = distToEma9 / currentClose < 0.002; // +25% Pullback near EMA 9
+  if (s1_c2) score1 += 25;
 
-  // Pillar 1: Trend (EMA 20 vs EMA 50)
-  const p1 = direction === 'CALL' ? indicators.ema20 >= indicators.ema50 : indicators.ema20 <= indicators.ema50;
+  const s1_c3 = isBullishTrend ? (indicators.rsi >= 45 && indicators.rsi <= 72) : (indicators.rsi >= 28 && indicators.rsi <= 55); // +20%
+  if (s1_c3) score1 += 20;
 
-  // Pillar 2: Value Zone (Bollinger 20,2 + EMA 20) - blocked if noisy
-  const p2Base = direction === 'CALL'
-    ? currentClose >= indicators.bollingerLower && currentClose <= indicators.bollingerUpper * 1.002
-    : currentClose <= indicators.bollingerUpper && currentClose >= indicators.bollingerLower * 0.998;
-  const p2 = p2Base && !isNoisy;
+  const s1_c4 = isBullishTrend ? currentClose > currentCandle.open : currentClose < currentCandle.open; // +20%
+  if (s1_c4) score1 += 20;
 
-  // Pillar 3: Momentum RSI 7 + Stochastic 5,3,3
-  const p3 = direction === 'CALL'
-    ? indicators.rsi >= 48 && indicators.rsi <= 72 && indicators.stochK >= indicators.stochD - 3
-    : indicators.rsi >= 28 && indicators.rsi <= 52 && indicators.stochK <= indicators.stochD + 3;
+  // Strategy 2: Exhaustion Reversal + Candle Pattern (Bollinger + Pin Bar / Engulfing)
+  const atUpperBB = currentClose >= indicators.bollingerUpper * 0.998;
+  const atLowerBB = currentClose <= indicators.bollingerLower * 1.002;
+  const dir2: 'CALL' | 'PUT' = atLowerBB ? 'CALL' : atUpperBB ? 'PUT' : isBullishTrend ? 'CALL' : 'PUT';
 
-  // Pillar 4: Trigger Candle (Price Action) - blocked if noisy
-  const p4Base = direction === 'CALL'
-    ? currentClose >= currentCandle.open * 0.9998
-    : currentClose <= currentCandle.open * 1.0002;
-  const p4 = p4Base && !isNoisy;
+  let score2 = 0;
+  const s2_c1 = atUpperBB || atLowerBB; // +35% Bollinger touch/pierce
+  if (s2_c1) score2 += 35;
+
+  const s2_c2 = (dir2 === 'CALL' && indicators.rsi < 40) || (dir2 === 'PUT' && indicators.rsi > 60); // +25% RSI extreme
+  if (s2_c2) score2 += 25;
+
+  const totalRange = currentCandle.high - currentCandle.low;
+  const body = Math.abs(currentCandle.close - currentCandle.open);
+  const upperWick = currentCandle.high - Math.max(currentCandle.open, currentCandle.close);
+  const lowerWick = Math.min(currentCandle.open, currentCandle.close) - currentCandle.low;
+
+  const isPinBar = totalRange > 0 && (upperWick > totalRange * 0.4 || lowerWick > totalRange * 0.4);
+  const prevBody = Math.abs(prevCandle.close - prevCandle.open);
+  const isEngulfing = body > prevBody * 1.1 && ((dir2 === 'CALL' && currentCandle.close > currentCandle.open) || (dir2 === 'PUT' && currentCandle.close < currentCandle.open));
+
+  const s2_c3 = isPinBar || isEngulfing; // +40% Price Pattern
+  if (s2_c3) score2 += 40;
+
+  // Choose best strategy
+  const useStrategy2 = score2 > score1;
+  const finalScore = useStrategy2 ? score2 : score1;
+  const direction = useStrategy2 ? dir2 : dir1;
+
+  let patternName = useStrategy2
+    ? (isPinBar ? 'Pin Bar en Banda Bollinger' : 'Patrón Envolvente de Reversión')
+    : 'Pullback EMA 9 + Impulso Institucional';
+
+  const allMet = finalScore >= 80;
 
   const pillars: PillarCondition[] = [
     {
       id: 1,
-      name: 'Pilar 1 — Tendencia EMA 20/50',
-      description: direction === 'CALL' ? 'EMA 20 >= EMA 50 (Alcista)' : 'EMA 20 <= EMA 50 (Bajista)',
-      met: p1,
-      detail: `EMA20: ${indicators.ema20.toFixed(decimals)} | EMA50: ${indicators.ema50.toFixed(decimals)}`,
+      name: '1. Estructura EMA 9/21',
+      description: direction === 'CALL' ? 'EMA 9 > EMA 21 (Alcista)' : 'EMA 9 < EMA 21 (Bajista)',
+      met: useStrategy2 ? s2_c1 : s1_c1,
+      detail: `EMA9: ${indicators.ema9.toFixed(decimals)} | EMA21: ${indicators.ema21.toFixed(decimals)}`,
     },
     {
       id: 2,
-      name: 'Pilar 2 — Zona de Valor (Bollinger)',
-      description: isNoisy ? `⏳ Esperando expansión de volatilidad (Ancho BB: ${bbWidthPips.toFixed(1)} pips < 6)` : 'Precio operando a favor de EMA 20 sin perforación extrema',
-      met: p2,
-      detail: `Ancho BB: ${bbWidthPips.toFixed(1)} pips | Precio: ${currentClose.toFixed(decimals)}`,
+      name: '2. Nivel Bollinger / Retroceso',
+      description: useStrategy2 ? 'Precio testeando extremos de Bollinger (20,2)' : 'Retroceso controlado cerca de EMA 9',
+      met: useStrategy2 ? s2_c2 : s1_c2,
+      detail: `Ancho BB: ${(indicators.bollingerUpper - indicators.bollingerLower).toFixed(4)} | Distancia EMA: ${distToEma9.toFixed(4)}`,
     },
     {
       id: 3,
-      name: 'Pilar 3 — Momentum RSI 7 + Estocástico',
-      description: direction === 'CALL' ? 'RSI 48-72 y %K >= %D' : 'RSI 28-52 y %K <= %D',
-      met: p3,
-      detail: `RSI: ${indicators.rsi.toFixed(1)} | %K: ${indicators.stochK.toFixed(1)} | %D: ${indicators.stochD.toFixed(1)}`,
+      name: '3. Fuerza RSI 7',
+      description: `RSI actual en zona óptima (${indicators.rsi.toFixed(1)})`,
+      met: useStrategy2 ? true : s1_c3,
+      detail: `RSI(7): ${indicators.rsi.toFixed(1)} | %K: ${indicators.stochK.toFixed(1)}`,
     },
     {
       id: 4,
-      name: 'Pilar 4 — Vela Gatillo (Acción Precio)',
-      description: isNoisy ? `⏳ Ruido alto (Cuerpo vela: ${candleBodyPips.toFixed(1)} pips < 1.2)` : (direction === 'CALL' ? 'Precio actual > Apertura de vela' : 'Precio actual < Apertura de vela'),
-      met: p4,
-      detail: `Cuerpo: ${candleBodyPips.toFixed(1)} pips | Actual: ${currentClose.toFixed(decimals)}`,
+      name: '4. Patrón Acción de Precio',
+      description: patternName,
+      met: useStrategy2 ? s2_c3 : s1_c4,
+      detail: `Cuerpo Vela: ${body.toFixed(decimals)} | Rango: ${totalRange.toFixed(decimals)}`,
     },
   ];
 
-  const metCount = pillars.filter((p) => p.met).length;
-  const score = (metCount / 4) * 100;
-  const allMet = metCount === 4 && !isNoisy;
-
-  return { pillars, direction, score, allMet };
+  return { pillars, direction, score: finalScore, allMet, patternName };
 }

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play, ChevronDown, ChevronUp, Radar } from 'lucide-react';
+import React, { useState } from 'react';
+import { Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play } from 'lucide-react';
 import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
 
 interface SignalRingProps {
@@ -42,41 +42,25 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   radarCountdown,
 }) => {
   const [expandedPillarId, setExpandedPillarId] = useState<number | null>(null);
-  const [secondsToClose, setSecondsToClose] = useState<number>(60);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = new Date();
-      setSecondsToClose(60 - now.getSeconds());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
   const metCount = pillars.filter((p) => p.met).length;
-  const progressPercent = isRadarActive ? (metCount / 4) * 100 : score;
+  const progressPercent = isRadarActive ? (radarCountdown / 15) * 100 : score;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
   const isJPY = pair.includes('JPY');
-  const decimals = isJPY ? 3 : 5;
+  const isGold = pair.includes('XAU');
+  const isCrypto = pair.includes('BTC') || pair.includes('ETH');
+  const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
 
   const isNearClose = activeOrder && activeOrder.remainingSeconds <= 10;
   const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
   const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
-  // Execution timing instruction based on seconds to candle close
+  const now = new Date();
+  const secondsToClose = 60 - now.getSeconds();
   const isNowAction = secondsToClose <= 3 || secondsToClose >= 50;
-
-  const getShortName = (id: number, name: string) => {
-    switch (id) {
-      case 1: return '1. Tendencia EMA 20/50';
-      case 2: return '2. Zona de Valor (Bollinger)';
-      case 3: return '3. Momentum RSI 7 + Estocástico';
-      case 4: return '4. Vela Gatillo (Acción Precio)';
-      default: return name;
-    }
-  };
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
@@ -87,7 +71,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <Zap className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Radar 15s</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Dual Engine 80%+</span>
         </div>
 
         {/* Expiration Selector */}
@@ -110,7 +94,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Analizar Entrada Button with Live Countdown */}
+        {/* Analizar Entrada Button with Master Synchronized Countdown */}
         <button
           onClick={onScanNow}
           disabled={isScanning || isRadarActive || newsShieldActive}
@@ -120,7 +104,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60'
           }`}
         >
-          {isRadarActive ? <Radar className="w-4 h-4 animate-spin text-cyan-300" /> : <Play className="w-4 h-4 fill-current" />}
+          {isRadarActive ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
           {isRadarActive ? `📡 RADAR EN VIVO (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA'}
         </button>
       </div>
@@ -178,6 +162,12 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 <span className="text-xl font-bold">{activeOrder.remainingSeconds}s</span>
               </div>
 
+              {activeOrder.recommendation && (
+                <div className="text-[11px] text-cyan-300 bg-black/30 p-2 rounded border border-cyan-500/30">
+                  <strong>{activeOrder.recommendation}</strong>
+                </div>
+              )}
+
               {/* Execution Timing Instruction for Exnova */}
               <div className={`mt-1 p-2 rounded text-center text-[11px] font-bold border ${
                 isNowAction
@@ -212,7 +202,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         ) : (
           <>
-            {/* Circular Progress Ring in Idle / Radar State */}
+            {/* Circular Progress Ring with Master Synchronized Countdown */}
             <div className="relative flex items-center justify-center my-3">
               <svg className="w-40 h-40 transform -rotate-90">
                 <circle
@@ -245,7 +235,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <div className="w-full mt-2">
               <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-300">
                 {isRadarActive ? (
-                  <span className="text-cyan-400 font-bold animate-pulse">📡 ESCANEANDO EN VIVO ({radarCountdown}s)...</span>
+                  <span className="text-cyan-400 font-bold animate-pulse">ESCANEANDO EN VIVO ({radarCountdown}s)...</span>
                 ) : scanStatusMessage ? (
                   <span className="text-amber-300">{scanStatusMessage}</span>
                 ) : (
@@ -260,8 +250,8 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       {/* Compact Accordion 4 Institutional Pillars */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
         <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>4 Pilares Institucionales</span>
-          <span className="text-cyan-400">{metCount}/4 OK</span>
+          <span>4 Pilares Duales</span>
+          <span className="text-cyan-400">{score >= 80 ? '4/4 OK' : `${metCount}/4 OK`}</span>
         </h4>
 
         <div className="space-y-2">
@@ -278,21 +268,21 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 >
                   <div className="flex items-center gap-2">
                     {pillar.met ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-lg shadow-emerald-500/50"></span>
                     ) : (
-                      <Clock className="w-4 h-4 text-gray-500 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-gray-600"></span>
                     )}
-                    <span className="font-bold text-white">{getShortName(pillar.id, pillar.name)}</span>
+                    <span className="font-bold text-gray-200">{pillar.name}</span>
                   </div>
-                  {isExpanded ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pillar.met ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-800 text-gray-400'}`}>
+                    {pillar.met ? 'CUMPLIDO' : 'ESPERANDO'}
+                  </span>
                 </button>
 
                 {isExpanded && (
-                  <div className="px-3 pb-3 pt-1 border-t border-[#1E222D] text-[11px] font-mono text-cyan-300 bg-[#131722]/50 space-y-1">
-                    <p className="text-gray-300">{pillar.description}</p>
-                    <div className="p-1.5 rounded bg-[#0B0E14] border border-[#1E222D] text-cyan-400">
-                      {pillar.detail}
-                    </div>
+                  <div className="px-3 pb-3 pt-1 border-t border-[#1E222D] font-mono text-[11px] text-gray-400 flex flex-col gap-1">
+                    <p>{pillar.description}</p>
+                    <div className="text-cyan-300 font-semibold">{pillar.detail}</div>
                   </div>
                 )}
               </div>

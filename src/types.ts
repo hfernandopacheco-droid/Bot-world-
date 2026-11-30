@@ -14,6 +14,8 @@ export interface Candle {
 export interface TechnicalIndicators {
   ema20: number;
   ema50: number;
+  ema9: number;
+  ema21: number;
   bollingerUpper: number;
   bollingerMiddle: number;
   bollingerLower: number;
