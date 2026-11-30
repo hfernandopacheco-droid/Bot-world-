@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play } from 'lucide-react';
 import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
+import { soundManager } from '../utils/audio';
 
 interface SignalRingProps {
   score: number;
@@ -99,6 +100,18 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const exnovaSecs = exnovaDate.getSeconds();
   const secondsToClose = Math.max(0, 60 - exnovaSecs);
 
+  const exnovaHour = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hour12: false }).format(exnovaDate), 10);
+  const exnovaDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', weekday: 'short' }).format(exnovaDate);
+  const isWeekend = exnovaDay === 'Sat' || exnovaDay === 'Sun';
+  const isClosedHours = exnovaHour >= 16 && exnovaHour < 21;
+  const isMarketClosed = isWeekend || isClosedHours;
+
+  useEffect(() => {
+    if (secondsToClose <= 3 && secondsToClose > 0 && soundEnabled) {
+      soundManager.playCountdownTick();
+    }
+  }, [secondsToClose, soundEnabled]);
+
   // Next minute entry calculation
   const nextMinuteDate = new Date(exnovaDate.getTime() + 60000);
   const entryTimeStr = new Intl.DateTimeFormat('en-US', {
@@ -138,6 +151,19 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           <span className="text-emerald-400 font-bold">Vela cierra: {secondsToClose}s</span>
         </div>
 
+        {/* Market Status Banner */}
+        {isMarketClosed ? (
+          <div className="bg-rose-950/90 border border-rose-500/80 rounded-lg p-2.5 flex items-center gap-2 text-xs font-mono text-rose-200 animate-pulse">
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>🔒 MERCADO REAL CERRADO EN EXNOVA (Abre 21:00 UTC-5) — NO OPERAR PARES (OTC)</span>
+          </div>
+        ) : (
+          <div className="bg-emerald-950/90 border border-emerald-500/60 rounded-lg p-2.5 flex items-center gap-2 text-xs font-mono text-emerald-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+            <span>🟢 SESIÓN REAL ACTIVA — 100% SINCRONIZADO CON EXNOVA</span>
+          </div>
+        )}
+
         {/* Expiration Selector */}
         <div>
           <label className="block text-[10px] uppercase font-mono text-gray-400 mb-1.5">Tiempo de Expiración</label>
@@ -174,18 +200,22 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* Analizar Entrada Button with Real Audit Countdown */}
+        {/* Analizar Entrada Button with Dynamic Text & Market Closed Check */}
         <button
           onClick={onScanNow}
-          disabled={isScanning || isRadarActive || newsShieldActive}
+          disabled={isScanning || isRadarActive || newsShieldActive || isMarketClosed}
           className={`w-full py-3.5 rounded-xl font-mono font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
-            newsShieldActive
-              ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
+            newsShieldActive || isMarketClosed
+              ? 'bg-gray-800 text-gray-500 cursor-not-allowed border border-gray-700'
               : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60'
           }`}
         >
           {isRadarActive ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
-          {isRadarActive ? `🔍 AUDITANDO VIP (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA VIP (10s)'}
+          {isRadarActive 
+            ? `🔍 AUDITANDO ${pair} (${selectedExpiration}) • ${radarCountdown}s...` 
+            : isScanning 
+            ? 'ANALIZANDO...' 
+            : `▶ ANALIZAR ${pair} • ${selectedExpiration}`}
         </button>
       </div>
 

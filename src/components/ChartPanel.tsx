@@ -47,17 +47,17 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ pair, timeframe, activeO
     container.innerHTML = '';
 
     const tvSymbol = 
-      pair === 'EUR/USD' ? 'FX:EURUSD' :
-      pair === 'GBP/USD' ? 'FX:GBPUSD' :
-      pair === 'USD/JPY' ? 'FX:USDJPY' :
-      pair === 'EUR/JPY' ? 'FX:EURJPY' :
-      pair === 'AUD/USD' ? 'FX:AUDUSD' :
-      pair === 'USD/CAD' ? 'FX:USDCAD' :
-      pair === 'EUR/GBP' ? 'FX:EURGBP' :
-      pair === 'GBP/JPY' ? 'FX:GBPJPY' :
+      pair === 'EUR/USD' ? 'OANDA:EURUSD' :
+      pair === 'GBP/USD' ? 'OANDA:GBPUSD' :
+      pair === 'USD/JPY' ? 'OANDA:USDJPY' :
+      pair === 'EUR/JPY' ? 'OANDA:EURJPY' :
+      pair === 'AUD/USD' ? 'OANDA:AUDUSD' :
+      pair === 'USD/CAD' ? 'OANDA:USDCAD' :
+      pair === 'EUR/GBP' ? 'OANDA:EURGBP' :
+      pair === 'GBP/JPY' ? 'OANDA:GBPJPY' :
       pair === 'XAU/USD' ? 'OANDA:XAUUSD' :
       pair === 'BTC/USD' ? 'BINANCE:BTCUSDT' :
-      pair === 'ETH/USD' ? 'BINANCE:ETHUSDT' : `FX:${(pair as string).replace('/', '')}`;
+      pair === 'ETH/USD' ? 'BINANCE:ETHUSDT' : `OANDA:${(pair as string).replace('/', '')}`;
 
     const tvInterval = timeframe === '1M' || timeframe === '2M' ? '1' : '5';
 

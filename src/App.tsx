@@ -15,7 +15,7 @@ const ALL_ASSETS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AU
 export default function App() {
   const [selectedPair, setSelectedPair] = useState<ForexPair>('EUR/USD');
   const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1M');
-  const [selectedExpiration, setSelectedExpiration] = useState<Timeframe>('1M');
+  const [selectedExpiration, setSelectedExpiration] = useState<Timeframe>('2M');
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('exnova_twelve_apikey') || '');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false);
