@@ -23,6 +23,7 @@ export default function App() {
 
   const [candles, setCandles] = useState<Candle[]>([]);
   const [currentPrice, setCurrentPrice] = useState<number>(1.08500);
+  const [apiNotice, setApiNotice] = useState<string | null>(null);
 
   const [activeOrder, setActiveOrder] = useState<SignalOrder | null>(null);
   const [history, setHistory] = useState<HistoryRecord[]>(() => {
@@ -49,6 +50,7 @@ export default function App() {
   const [scanStatusMessage, setScanStatusMessage] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [isRadarActive, setIsRadarActive] = useState<boolean>(false);
+  const [radarCountdown, setRadarCountdown] = useState<number>(15);
 
   const [scannedScore, setScannedScore] = useState<number>(0);
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
@@ -104,31 +106,9 @@ export default function App() {
     }
   }, [history]);
 
-  // Generate simulation fallback candles
-  const generateSimulationCandles = useCallback((pair: ForexPair, tf: Timeframe) => {
-    const basePrice = pair.includes('JPY') ? 154.50 : pair.includes('GBP') ? 1.2850 : 1.0850;
-    const volatility = pair.includes('JPY') ? 0.15 : 0.0012;
-    const count = 100;
-    const generated: Candle[] = [];
-    let lastClose = basePrice;
-    const nowTime = Date.now();
-    const tfMs = tf === '1M' ? 60000 : tf === '2M' ? 120000 : tf === '5M' ? 300000 : 600000;
-
-    for (let i = count; i >= 0; i--) {
-      const time = nowTime - i * tfMs;
-      const change = (Math.random() - 0.49) * volatility;
-      const open = lastClose;
-      const close = open + change;
-      const high = Math.max(open, close) + Math.random() * (volatility * 0.5);
-      const low = Math.min(open, close) - Math.random() * (volatility * 0.5);
-      lastClose = close;
-      generated.push({ time, open, high, low, close, volume: Math.floor(Math.random() * 1000) + 200 });
-    }
-    return generated;
-  }, []);
-
-  // Scan trend strengths for main 4 pairs (4 API calls max)
+  // Scan trend strengths for main 4 pairs (4 API calls max, strict quota protection)
   const scanTrendStrengths = useCallback(async () => {
+    if (!apiKey.trim()) return;
     setIsScanningStrengths(true);
     const newStrengths = { ...pairStrengths };
     let foundBest: ForexPair = selectedPair;
@@ -136,73 +116,11 @@ export default function App() {
 
     for (const pair of MAIN_PAIRS) {
       try {
-        let pairCandles: Candle[] = [];
-        if (apiKey.trim()) {
-          const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${pair}&interval=1min&outputsize=50&apikey=${apiKey.trim()}`);
-          const data = await res.json();
-          if (data && data.status === 'ok' && data.values) {
-            pairCandles = data.values.reverse().map((v: any) => ({
-              time: new Date(v.datetime).getTime(),
-              open: parseFloat(v.open),
-              high: parseFloat(v.high),
-              low: parseFloat(v.low),
-              close: parseFloat(v.close),
-              volume: parseFloat(v.volume || '100'),
-            }));
-          }
-        }
-        if (pairCandles.length === 0) {
-          pairCandles = generateSimulationCandles(pair, '1M');
-        }
-
-        const ind = calculateIndicators(pairCandles);
-        let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
-        let scoreVal = 0;
-
-        if (ind.ema20 > ind.ema50 && ind.rsi >= 45 && ind.rsi <= 70) {
-          strengthType = 'Alcista';
-          scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (ind.rsi - 50);
-        } else if (ind.ema20 < ind.ema50 && ind.rsi >= 30 && ind.rsi <= 55) {
-          strengthType = 'Bajista';
-          scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (50 - ind.rsi);
-        }
-
-        newStrengths[pair] = {
-          type: strengthType,
-          label: strengthType === 'Alcista' ? 'Alcista Fuerte 🔥' : strengthType === 'Bajista' ? 'Bajista Fuerte 🔥' : 'Lateral ⚖️',
-        };
-
-        if (strengthType !== 'Lateral' && scoreVal > maxScore) {
-          maxScore = scoreVal;
-          foundBest = pair;
-        }
-      } catch {
-        // keep default
-      }
-    }
-
-    setPairStrengths(newStrengths);
-    setBestPair(foundBest);
-    setIsScanningStrengths(false);
-  }, [apiKey, generateSimulationCandles, selectedPair]);
-
-  // Initial strength scan on mount
-  useEffect(() => {
-    scanTrendStrengths();
-  }, []);
-
-  // Fetch full candles for chart & indicators
-  const fetchMarketData = useCallback(async () => {
-    const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
-
-    if (apiKey.trim()) {
-      try {
-        const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${selectedPair}&interval=${apiInterval}&outputsize=100&apikey=${apiKey.trim()}`);
+        const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${pair}&interval=1min&outputsize=30&timezone=UTC&apikey=${apiKey.trim()}`);
         const data = await res.json();
         if (data && data.status === 'ok' && data.values) {
-          setIsLive(true);
-          const rawValues = data.values.reverse().map((v: any) => ({
-            time: new Date(v.datetime).getTime(),
+          const pairCandles = data.values.reverse().map((v: any) => ({
+            time: new Date(v.datetime + 'Z').getTime(),
             open: parseFloat(v.open),
             high: parseFloat(v.high),
             low: parseFloat(v.low),
@@ -210,42 +128,100 @@ export default function App() {
             volume: parseFloat(v.volume || '100'),
           }));
 
-          let processed = rawValues;
-          if (selectedTimeframe === '2M' || selectedTimeframe === '10M') {
-            const grouped: Candle[] = [];
-            for (let i = 0; i < rawValues.length - 1; i += 2) {
-              const c1 = rawValues[i];
-              const c2 = rawValues[i + 1] || c1;
-              grouped.push({
-                time: c1.time,
-                open: c1.open,
-                high: Math.max(c1.high, c2.high),
-                low: Math.min(c1.low, c2.low),
-                close: c2.close,
-                volume: (c1.volume || 0) + (c2.volume || 0),
-              });
-            }
-            processed = grouped;
+          const ind = calculateIndicators(pairCandles);
+          let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
+          let scoreVal = 0;
+
+          if (ind.ema20 > ind.ema50 && ind.rsi >= 48 && ind.rsi <= 72) {
+            strengthType = 'Alcista';
+            scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (ind.rsi - 50);
+          } else if (ind.ema20 < ind.ema50 && ind.rsi >= 28 && ind.rsi <= 52) {
+            strengthType = 'Bajista';
+            scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (50 - ind.rsi);
           }
 
-          setCandles(processed);
-          if (processed.length > 0) {
-            setCurrentPrice(processed[processed.length - 1].close);
+          newStrengths[pair] = {
+            type: strengthType,
+            label: strengthType === 'Alcista' ? 'Alcista Fuerte 🔥' : strengthType === 'Bajista' ? 'Bajista Fuerte 🔥' : 'Lateral ⚖️',
+          };
+
+          if (strengthType !== 'Lateral' && scoreVal > maxScore) {
+            maxScore = scoreVal;
+            foundBest = pair;
           }
-          return;
         }
       } catch {
-        // Fallback to simulation on error
+        // ignore rate limit
       }
     }
 
-    setIsLive(false);
-    const simCandles = generateSimulationCandles(selectedPair, selectedTimeframe);
-    setCandles(simCandles);
-    if (simCandles.length > 0) {
-      setCurrentPrice(simCandles[simCandles.length - 1].close);
+    setPairStrengths(newStrengths);
+    setBestPair(foundBest);
+    setIsScanningStrengths(false);
+  }, [apiKey, selectedPair]);
+
+  // Initial strength scan on mount if API key exists
+  useEffect(() => {
+    if (apiKey.trim()) {
+      scanTrendStrengths();
     }
-  }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
+  }, [apiKey, scanTrendStrengths]);
+
+  // Fetch real market data from Twelve Data (timezone=UTC, outputsize=40) without mock fallback
+  const fetchMarketData = useCallback(async () => {
+    const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
+
+    if (!apiKey.trim()) {
+      setApiNotice('Ingresa tu API Key de Twelve Data en ⚙️ para datos reales.');
+      setIsLive(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${selectedPair}&interval=${apiInterval}&outputsize=40&timezone=UTC&apikey=${apiKey.trim()}`);
+      const data = await res.json();
+      if (data && data.status === 'ok' && data.values) {
+        setIsLive(true);
+        setApiNotice(null);
+        const rawValues = data.values.reverse().map((v: any) => ({
+          time: new Date(v.datetime + 'Z').getTime(),
+          open: parseFloat(v.open),
+          high: parseFloat(v.high),
+          low: parseFloat(v.low),
+          close: parseFloat(v.close),
+          volume: parseFloat(v.volume || '100'),
+        }));
+
+        let processed = rawValues;
+        if (selectedTimeframe === '2M' || selectedTimeframe === '10M') {
+          const grouped: Candle[] = [];
+          for (let i = 0; i < rawValues.length - 1; i += 2) {
+            const c1 = rawValues[i];
+            const c2 = rawValues[i + 1] || c1;
+            grouped.push({
+              time: c1.time,
+              open: c1.open,
+              high: Math.max(c1.high, c2.high),
+              low: Math.min(c1.low, c2.low),
+              close: c2.close,
+              volume: (c1.volume || 0) + (c2.volume || 0),
+            });
+          }
+          processed = grouped;
+        }
+
+        setCandles(processed);
+        if (processed.length > 0) {
+          setCurrentPrice(processed[processed.length - 1].close);
+        }
+      } else {
+        // Rate limit reached or error -> freeze candles, show notice
+        setApiNotice('Esperando siguiente ciclo API (8/min)');
+      }
+    } catch {
+      setApiNotice('Esperando siguiente ciclo API (8/min)');
+    }
+  }, [selectedPair, selectedTimeframe, apiKey]);
 
   // Synchronize on pair or timeframe change
   useEffect(() => {
@@ -256,7 +232,7 @@ export default function App() {
     fetchMarketData();
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
-  // 10-Second Real Price Polling (/price) to protect API quota (6 req/min)
+  // 12-Second Lightweight /price Polling (5 calls/min)
   useEffect(() => {
     if (!apiKey.trim()) return;
 
@@ -280,63 +256,12 @@ export default function App() {
           });
         }
       } catch {
-        // ignore network hiccup
+        // ignore
       }
-    }, 10000);
+    }, 12000);
 
     return () => clearInterval(priceInterval);
   }, [selectedPair, apiKey]);
-
-  // 1.5s Micro-movement & Minute Rollover (`:00s`)
-  useEffect(() => {
-    const microInterval = setInterval(() => {
-      const now = new Date();
-      const seconds = now.getSeconds();
-
-      // Micro-fluctuation
-      setCurrentPrice((prev) => {
-        const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.01 : 0.00001);
-        const newP = prev + delta;
-
-        // Mutate latest candle close/high/low smoothly
-        setCandles((cList) => {
-          if (cList.length === 0) return cList;
-          const updated = [...cList];
-          const last = { ...updated[updated.length - 1] };
-          last.close = newP;
-          last.high = Math.max(last.high, newP);
-          last.low = Math.min(last.low, newP);
-          updated[updated.length - 1] = last;
-          return updated;
-        });
-
-        return newP;
-      });
-
-      // Minute Rollover (:00s) -> open new candle
-      if (seconds === 0) {
-        setCandles((cList) => {
-          if (cList.length === 0) return cList;
-          const last = cList[cList.length - 1];
-          const newTime = Date.now();
-          if (newTime - last.time >= 50000) {
-            const newCandle: Candle = {
-              time: newTime,
-              open: last.close,
-              high: last.close,
-              low: last.close,
-              close: last.close,
-              volume: 100,
-            };
-            return [...cList, newCandle];
-          }
-          return cList;
-        });
-      }
-    }, 1500);
-
-    return () => clearInterval(microInterval);
-  }, [selectedPair]);
 
   // Trigger Signal Order helper
   const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[]) => {
@@ -366,32 +291,23 @@ export default function App() {
     setActiveOrder(newOrder);
   };
 
-  // Active Radar Mode (15 Seconds)
+  // Active Radar Mode (15 Seconds) with live countdown and exact synchronization
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
-    setIsScanning(true);
-    setScanStatusMessage('Iniciando escáner de pilares...');
     setScannedScore(0);
     setScannedPillars([]);
+    setScanStatusMessage(null);
 
     await fetchMarketData();
 
-    const freshIndicators = calculateIndicators(candlesRef.current);
-    const freshEval = evaluatePillars(freshIndicators, candlesRef.current, currentPriceRef.current);
-
-    setIsScanning(false);
-
-    if (freshEval.allMet) {
-      triggerOrder(freshEval.direction, freshEval.pillars);
-      return;
-    }
-
     setIsRadarActive(true);
-    setScanStatusMessage(null);
+    setRadarCountdown(15);
 
-    let elapsed = 0;
+    let countdown = 15;
     const radarInterval = setInterval(() => {
-      elapsed += 1;
+      countdown -= 1;
+      setRadarCountdown(countdown);
+
       const liveInd = calculateIndicators(candlesRef.current);
       const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current);
 
@@ -404,12 +320,12 @@ export default function App() {
         return;
       }
 
-      if (elapsed >= 15) {
+      if (countdown <= 0) {
         clearInterval(radarInterval);
         setIsRadarActive(false);
         setScannedScore(0);
         setScannedPillars([]);
-        setScanStatusMessage('Mercado sin impulso claro. Cambia de par o espera la siguiente vela.');
+        setScanStatusMessage('Tiempo agotado sin gatillo 4/4 — Intenta en la apertura de la siguiente vela');
         setTimeout(() => {
           setScanStatusMessage(null);
         }, 4000);
@@ -485,6 +401,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+      {/* API Notice Banner if rate limited */}
+      {apiNotice && (
+        <div className="bg-amber-500/20 border-b border-amber-500/40 px-4 py-1.5 text-center text-xs font-mono text-amber-300">
+          ⚠️ {apiNotice}
+        </div>
+      )}
+
       {/* Top Bar */}
       <TopBar
         selectedPair={selectedPair}
@@ -534,6 +457,7 @@ export default function App() {
           scanStatusMessage={scanStatusMessage}
           isScanning={isScanning}
           isRadarActive={isRadarActive}
+          radarCountdown={radarCountdown}
         />
       </main>
 

@@ -22,13 +22,13 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
 
   const [candleTimer, setCandleTimer] = useState<string>('00:00s');
   const [isClosingSoon, setIsClosingSoon] = useState<boolean>(false);
-  const [timezone,setTimezone] = useState<'auto' | 'utc-5' | 'utc0'>('auto');
+  const [timezone, setTimezone] = useState<'auto' | 'utc-5' | 'utc0'>('auto');
 
   const isJPY = pair.includes('JPY');
   const decimals = isJPY ? 3 : 5;
   const minMove = isJPY ? 0.001 : 0.00001;
 
-  // Candle close timer & live seconds
+  // Candle close timer
   useEffect(() => {
     const timer = setInterval(() => {
       const now = new Date();
@@ -41,21 +41,20 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ candles, pair, timeframe
     return () => clearInterval(timer);
   }, []);
 
-  // Timezone formatter helper
-  const formatTimeWithTimezone = (unixSeconds: number, tz: 'auto' | 'utc-5' | 'utc0'): string => {
-    const date = new Date(unixSeconds * 1000);
-    let timeZone = undefined;
-    if (tz === 'utc-5') timeZone = 'Etc/GMT+5';
-    else if (tz === 'utc0') timeZone = 'UTC';
+  // Timezone exact offset formatter (UTC source timestamps)
+  const formatTimeWithTimezone = (utcUnixSeconds: number, tz: 'auto' | 'utc-5' | 'utc0'): string => {
+    let offsetSeconds = 3600; // Auto: Poland UTC+1 (+1h)
+    if (tz === 'utc-5') offsetSeconds = -18000; // Exnova UTC-5 (-5h)
+    else if (tz === 'utc0') offsetSeconds = 0; // Londres UTC+0 (0h)
 
-    const options: Intl.DateTimeFormatOptions = {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-      ...(timeZone ? { timeZone } : {}),
-    };
-    return new Intl.DateTimeFormat('en-GB', options).format(date);
+    const adjustedSeconds = utcUnixSeconds + offsetSeconds;
+    const date = new Date(adjustedSeconds * 1000);
+
+    const hours = date.getUTCHours().toString().padStart(2, '0');
+    const minutes = date.getUTCMinutes().toString().padStart(2, '0');
+    const seconds = date.getUTCSeconds().toString().padStart(2, '0');
+
+    return `${hours}:${minutes}:${seconds}`;
   };
 
   useEffect(() => {

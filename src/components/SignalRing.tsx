@@ -19,6 +19,7 @@ interface SignalRingProps {
   scanStatusMessage: string | null;
   isScanning: boolean;
   isRadarActive: boolean;
+  radarCountdown: number;
 }
 
 export const SignalRing: React.FC<SignalRingProps> = ({
@@ -38,14 +39,16 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   scanStatusMessage,
   isScanning,
   isRadarActive,
+  radarCountdown,
 }) => {
   const [expandedPillarId, setExpandedPillarId] = useState<number | null>(null);
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = isScanning || isRadarActive ? circumference * 0.25 : circumference - (score / 100) * circumference;
-
+  // Progress ring during radar reflects confirmed pillars (25% each) or countdown proportion
   const metCount = pillars.filter((p) => p.met).length;
+  const progressPercent = isRadarActive ? (metCount / 4) * 100 : score;
+  const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
   const isJPY = pair.includes('JPY');
   const decimals = isJPY ? 3 : 5;
@@ -96,7 +99,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Analizar Entrada Button */}
+        {/* Analizar Entrada Button with Live Countdown */}
         <button
           onClick={onScanNow}
           disabled={isScanning || isRadarActive || newsShieldActive}
@@ -107,7 +110,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           {isRadarActive ? <Radar className="w-4 h-4 animate-spin text-cyan-300" /> : <Play className="w-4 h-4 fill-current" />}
-          {isRadarActive ? '📡 RADAR EN VIVO (15s)...' : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA'}
+          {isRadarActive ? `📡 RADAR EN VIVO (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA'}
         </button>
       </div>
 
@@ -176,7 +179,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </div>
             </div>
 
-            {/* Conditional Martingale Monitor (Only if losing and <= 10s) */}
+            {/* Conditional Martingale Monitor */}
             {isNearClose && !isWinning && !isTie && (
               <div className="p-3 rounded-xl bg-rose-950/90 border border-rose-500 text-rose-200 text-xs animate-pulse">
                 <div className="flex items-center gap-1.5 font-bold">
@@ -214,7 +217,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 />
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center font-mono">
-                <span className="text-3xl font-extrabold text-white tracking-tight">{isRadarActive ? '100%' : `${Math.round(score)}%`}</span>
+                <span className="text-3xl font-extrabold text-white tracking-tight">{isRadarActive ? `${radarCountdown}s` : `${Math.round(progressPercent)}%`}</span>
                 <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isRadarActive ? 'Radar Activo' : `${metCount} / 4 PILARES`}</span>
               </div>
             </div>
@@ -222,7 +225,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <div className="w-full mt-2">
               <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-300">
                 {isRadarActive ? (
-                  <span className="text-cyan-400 font-bold animate-pulse">📡 RADAR ACTIVO: ESPERANDO GATILLO EN VIVO...</span>
+                  <span className="text-cyan-400 font-bold animate-pulse">📡 ESCANEANDO EN VIVO ({radarCountdown}s)...</span>
                 ) : scanStatusMessage ? (
                   <span className="text-amber-300">{scanStatusMessage}</span>
                 ) : (
