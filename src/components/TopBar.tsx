@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download, ChevronDown, Flame } from 'lucide-react';
+import { Settings, Shield, ShieldAlert, BarChart3, Wifi, WifiOff, Download, ChevronDown, Flame, Globe } from 'lucide-react';
 import { ForexPair, Timeframe } from '../types';
 
 interface TopBarProps {
@@ -38,182 +38,155 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSelectBestPair,
   isScanningStrengths,
 }) => {
-  const [currentTime, setCurrentTime] = useState<string>('');
-  const [progressPercent, setProgressPercent] = useState<number>(0);
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(false);
+  const [sessionBadge, setSessionBadge] = useState<string>('🇪🇺 SESIÓN LONDRES • ALTA LIQUIDEZ');
 
+  // Calculate CET session based on Europe/Warsaw time
   useEffect(() => {
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
+    const updateSession = () => {
+      try {
+        const formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Europe/Warsaw',
+          hour: 'numeric',
+          minute: 'numeric',
+          hour12: false,
+        });
+        const parts = formatter.formatToParts(new Date());
+        const hour = parseInt(parts.find((p) => p.type === 'hour')?.value || '9', 10);
 
-    if (window.matchMedia('(display-mode: standalone)').matches) {
-      setIsInstalled(true);
-    }
-
-    const interval = setInterval(() => {
-      const now = new Date();
-      setCurrentTime(now.toTimeString().split(' ')[0]);
-
-      const seconds = now.getSeconds();
-      const currentTFSeconds = selectedTimeframe === '1M' ? 60 : selectedTimeframe === '2M' ? 120 : selectedTimeframe === '5M' ? 300 : 600;
-      const currentSecondInTF = (now.getMinutes() * 60 + seconds) % currentTFSeconds;
-      setProgressPercent((currentSecondInTF / currentTFSeconds) * 100);
-    }, 1000);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, [selectedTimeframe]);
-
-  const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        setIsInstalled(true);
+        if (hour >= 1 && hour < 9) {
+          setSessionBadge('🌏 SESIÓN TOKIO • PARES JPY (USD/JPY, EUR/JPY)');
+        } else if (hour >= 9 && hour < 14) {
+          setSessionBadge('🇪🇺 SESIÓN LONDRES • ALTA LIQUIDEZ (EUR/USD, GBP/USD)');
+        } else if (hour >= 14 && hour < 17) {
+          setSessionBadge('🔥 LONDRES + NY • VOLUMEN MÁXIMO (1M–5M)');
+        } else if (hour >= 17 && hour < 22) {
+          setSessionBadge('🇺🇸 SESIÓN NUEVA YORK • LIQUIDEZ MEDIA');
+        } else {
+          setSessionBadge('💤 MERCADO LENTO • EVITAR ENTRADAS');
+        }
+      } catch {
+        setSessionBadge('🇪🇺 SESIÓN LONDRES • ALTA LIQUIDEZ (EUR/USD, GBP/USD)');
       }
-      setDeferredPrompt(null);
-    } else {
-      alert('Para instalar la aplicación como PWA, usa el menú de tu navegador y selecciona "Agregar a la pantalla de inicio" o "Instalar aplicación".');
-    }
-  };
+    };
+    updateSession();
+    const interval = setInterval(updateSession, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   return (
-    <header className="flex flex-col lg:flex-row items-center justify-between gap-4 bg-[#131722] border-b border-[#1E222D] px-6 py-3 select-none">
-      {/* Zone 1: Logo & Connection Status */}
-      <div className="flex items-center gap-4 w-full lg:w-auto justify-between lg:justify-start">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center font-mono font-bold text-cyan-400">
-            EQ
+    <header className="flex flex-col gap-3 bg-[#131722] border-b border-[#1E222D] px-6 py-3 select-none">
+      {/* Top Header Row: Logo, Live Session Badge & Utilities */}
+      <div className="flex flex-col lg:flex-row items-center justify-between gap-3">
+        <div className="flex items-center gap-4 w-full lg:w-auto justify-between lg:justify-start">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center font-mono font-bold text-cyan-400">
+              EQ
+            </div>
+            <div>
+              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT VIP</h1>
+              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Institutional Terminal</span>
+            </div>
           </div>
-          <div>
-            <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">EXNOVA QUANT</h1>
-            <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">Binary Scalping Terminal</span>
+
+          <div className="flex items-center gap-2">
+            {isLive && apiKeySet ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono font-semibold text-emerald-400">
+                <Wifi className="w-3 h-3 animate-pulse" /> EN VIVO
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono font-semibold text-amber-400">
+                <WifiOff className="w-3 h-3" /> MODO SIMULACIÓN
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {isLive && apiKeySet ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono font-semibold text-emerald-400">
-              <Wifi className="w-3 h-3 animate-pulse" /> EN VIVO — TWELVE DATA
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono font-semibold text-amber-400">
-              <WifiOff className="w-3 h-3" /> MODO SIMULACIÓN
-            </span>
-          )}
+        {/* Dynamic CET Session Badge */}
+        <div className="flex items-center gap-2 bg-[#0B0E14] border border-[#1E222D] px-3.5 py-1.5 rounded-lg text-xs font-mono text-cyan-300">
+          <Globe className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+          <span>{sessionBadge}</span>
+        </div>
+
+        {/* Utilities */}
+        <div className="flex items-center gap-2 w-full lg:w-auto justify-end">
+          <button
+            onClick={() => onToggleNewsShield(!newsShieldActive)}
+            title="Escudo Anti-Noticias"
+            className={`p-2 rounded-lg border transition flex items-center gap-1.5 text-xs font-mono font-semibold ${
+              newsShieldActive
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 animate-pulse'
+                : 'bg-[#0B0E14] border-[#1E222D] text-gray-400 hover:text-white'
+            }`}
+          >
+            {newsShieldActive ? <ShieldAlert className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
+            <span className="hidden xl:inline">Escudo</span>
+          </button>
+
+          <button
+            onClick={onOpenBacktest}
+            title="Backtest 30 Días"
+            className="p-2 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-gray-400 hover:text-cyan-400 transition"
+          >
+            <BarChart3 className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={onOpenSettings}
+            title="Configuración API y Audio"
+            className="p-2 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-gray-400 hover:text-white transition"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
-      {/* Zone 2: Dropdown Pair Selector, Best Pair Button & Timeframes */}
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        {/* Compact Dropdown Select for Pairs with Strength Indicator */}
-        <div className="relative">
-          <select
-            value={selectedPair}
-            onChange={(e) => onSelectPair(e.target.value as ForexPair)}
-            className="appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3 py-2 pr-8 focus:border-cyan-500 focus:outline-none cursor-pointer"
+      {/* Second Row: Dropdown Pair Selector (Left) + Best Pair & Timeframe Buttons (Right) */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-[#1E222D]">
+        {/* Left: Dropdown Pair Selector */}
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="relative w-full sm:w-64">
+            <select
+              value={selectedPair}
+              onChange={(e) => onSelectPair(e.target.value as ForexPair)}
+              className="w-full appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3.5 py-2.5 pr-8 focus:border-cyan-500 focus:outline-none cursor-pointer"
+            >
+              {PAIRS.map((pair) => {
+                const str = pairStrengths[pair];
+                const tag = str ? (str.type !== 'Lateral' ? '🔥 Tendencia' : '⚖️ Lateral') : '';
+                return (
+                  <option key={pair} value={pair} className="bg-[#131722] text-white">
+                    {pair} {tag}
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+
+          <button
+            onClick={onSelectBestPair}
+            disabled={isScanningStrengths}
+            className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/50 hover:bg-amber-500/30 text-amber-300 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap"
           >
-            {PAIRS.map((pair) => {
-              const str = pairStrengths[pair];
-              const tag = str ? (str.type !== 'Lateral' ? '🔥 Tendencia Alta' : '⚖️ Lateral') : '';
-              return (
-                <option key={pair} value={pair} className="bg-[#131722] text-white">
-                  {pair} {tag}
-                </option>
-              );
-            })}
-          </select>
-          <ChevronDown className="w-4 h-4 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Flame className="w-3.5 h-3.5 text-amber-400 animate-bounce" />
+            <span>{isScanningStrengths ? 'Analizando...' : `🔥 Mejor Par: ${bestPair}`}</span>
+          </button>
         </div>
 
-        {/* Best Pair Button */}
-        <button
-          onClick={onSelectBestPair}
-          disabled={isScanningStrengths}
-          className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/50 hover:bg-amber-500/30 text-amber-300 px-3 py-2 rounded-lg text-xs font-mono font-bold transition shadow-md shadow-amber-950/40"
-          title="Seleccionar automáticamente el par con tendencia más fuerte"
-        >
-          <Flame className="w-3.5 h-3.5 text-amber-400 animate-bounce" />
-          <span>{isScanningStrengths ? 'Analizando Pares...' : `🔥 Mejor Par: ${bestPair}`}</span>
-        </button>
-
-        {/* Timeframe Selector */}
-        <div className="flex items-center bg-[#0B0E14] border border-[#1E222D] rounded-lg p-1">
+        {/* Right: Timeframe Buttons (1 MIN, 2 MIN, 5 MIN, 10 MIN) */}
+        <div className="flex items-center bg-[#0B0E14] border border-[#1E222D] rounded-lg p-1 w-full sm:w-auto justify-center">
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf}
               onClick={() => onSelectTimeframe(tf)}
-              className={`px-3 py-1.5 text-xs font-mono font-semibold rounded-md transition ${
-                selectedTimeframe === tf ? 'bg-[#1E222D] text-cyan-400 border border-cyan-500/30' : 'text-gray-400 hover:text-white'
+              className={`px-4 py-1.5 text-xs font-mono font-bold rounded-md transition ${
+                selectedTimeframe === tf ? 'bg-[#1E222D] text-cyan-400 border border-cyan-500/30 shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              {tf}
+              {tf === '1M' ? '1 MIN' : tf === '2M' ? '2 MIN' : tf === '5M' ? '5 MIN' : '10 MIN'}
             </button>
           ))}
         </div>
-      </div>
-
-      {/* Zone 3: Clock, News Shield, Backtest, Settings, PWA Install */}
-      <div className="flex items-center gap-3 w-full lg:w-auto justify-end">
-        <div className="hidden sm:flex flex-col items-end font-mono">
-          <div className="text-sm font-bold text-white tracking-wider flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-            {currentTime || '00:00:00'}
-          </div>
-          <div className="w-24 h-1.5 bg-[#0B0E14] rounded-full overflow-hidden mt-1 border border-[#1E222D]">
-            <div className="h-full bg-cyan-500 transition-all duration-1000" style={{ width: `${progressPercent}%` }} />
-          </div>
-        </div>
-
-        <button
-          onClick={() => onToggleNewsShield(!newsShieldActive)}
-          title="Escudo Anti-Noticias"
-          className={`p-2 rounded-lg border transition flex items-center gap-1.5 text-xs font-mono font-semibold ${
-            newsShieldActive
-              ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 animate-pulse'
-              : 'bg-[#0B0E14] border-[#1E222D] text-gray-400 hover:text-white'
-          }`}
-        >
-          {newsShieldActive ? <ShieldAlert className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
-          <span className="hidden xl:inline">Escudo</span>
-        </button>
-
-        <button
-          onClick={onOpenBacktest}
-          title="Backtest 30 Días"
-          className="p-2 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-gray-400 hover:text-cyan-400 transition"
-        >
-          <BarChart3 className="w-4 h-4" />
-        </button>
-
-        <button
-          onClick={onOpenSettings}
-          title="Configuración API y Audio"
-          className="p-2 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-gray-400 hover:text-white transition"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
-
-        {!isInstalled && (
-          <button
-            onClick={handleInstallClick}
-            className="flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500 transition shadow-md shadow-cyan-950/30 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Instalar App</span>
-          </button>
-        )}
       </div>
     </header>
   );

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ForexPair, Timeframe, Candle, SignalOrder, HistoryRecord, BacktestDay } from './types';
-import { calculateIndicators, evaluateConditions } from './utils/indicators';
+import { ForexPair, Timeframe, Candle, SignalOrder, HistoryRecord, BacktestDay, PillarCondition } from './types';
+import { calculateIndicators, evaluatePillars } from './utils/indicators';
 import { soundManager } from './utils/audio';
 import { TopBar } from './components/TopBar';
 import { ChartPanel } from './components/ChartPanel';
@@ -51,7 +51,7 @@ export default function App() {
 
   const [scannedScore, setScannedScore] = useState<number>(0);
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
-  const [scannedConditions, setScannedConditions] = useState<any[]>([]);
+  const [scannedPillars, setScannedPillars] = useState<PillarCondition[]>([]);
 
   // Trend strength detector state
   const [pairStrengths, setPairStrengths] = useState<Record<ForexPair, { type: 'Alcista' | 'Bajista' | 'Lateral'; label: string }>>({
@@ -152,12 +152,12 @@ export default function App() {
         let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
         let scoreVal = 0;
 
-        if (ind.ema9 > ind.ema21 && ind.rsi >= 52 && ind.rsi <= 72) {
+        if (ind.ema20 > ind.ema50 && ind.rsi >= 45 && ind.rsi <= 70) {
           strengthType = 'Alcista';
-          scoreVal = Math.abs(ind.ema9 - ind.ema21) * 1000 + (ind.rsi - 50);
-        } else if (ind.ema9 < ind.ema21 && ind.rsi >= 28 && ind.rsi <= 48) {
+          scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (ind.rsi - 50);
+        } else if (ind.ema20 < ind.ema50 && ind.rsi >= 30 && ind.rsi <= 55) {
           strengthType = 'Bajista';
-          scoreVal = Math.abs(ind.ema9 - ind.ema21) * 1000 + (50 - ind.rsi);
+          scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (50 - ind.rsi);
         }
 
         newStrengths[pair] = {
@@ -177,7 +177,7 @@ export default function App() {
     setPairStrengths(newStrengths);
     setBestPair(foundBest);
     setIsScanningStrengths(false);
-  }, [apiKey, generateSimulationCandles, selectedPair, pairStrengths]);
+  }, [apiKey, generateSimulationCandles, selectedPair]);
 
   // Initial strength scan on mount
   useEffect(() => {
@@ -240,10 +240,10 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
 
-  // Synchronize on pair or timeframe change
+  // Synchronize on pair or timeframe change (Reset to 0% rest)
   useEffect(() => {
     setScannedScore(0);
-    setScannedConditions([]);
+    setScannedPillars([]);
     setScanStatusMessage(null);
     fetchMarketData();
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
@@ -259,37 +259,37 @@ export default function App() {
     return () => clearInterval(tickInterval);
   }, [selectedPair]);
 
-  // Strict 5/5 Sequential Scan Handler
+  // Strict 4 Pillars Sequential Scan Handler (250ms per pillar)
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setIsScanning(true);
-    setScanStatusMessage('Analizando velas en Twelve Data...');
+    setScanStatusMessage('Analizando los 4 pilares institucionales...');
     setScannedScore(0);
-    setScannedConditions([]);
+    setScannedPillars([]);
 
     await fetchMarketData();
 
     const freshIndicators = calculateIndicators(candles);
-    const freshEval = evaluateConditions(freshIndicators, candles);
+    const freshEval = evaluatePillars(freshIndicators, candles);
 
     let currentStep = 0;
     const interval = setInterval(() => {
       currentStep++;
-      const partialConditions = freshEval.conditions.map((c, idx) => ({
-        ...c,
-        met: idx < currentStep ? c.met : false,
+      const partialPillars = freshEval.pillars.map((p, idx) => ({
+        ...p,
+        met: idx < currentStep ? p.met : false,
       }));
-      setScannedConditions(partialConditions);
-      setScannedScore((currentStep / 5) * 100);
+      setScannedPillars(partialPillars);
+      setScannedScore((currentStep / 4) * 100);
 
-      if (currentStep >= 5) {
+      if (currentStep >= 4) {
         clearInterval(interval);
         setIsScanning(false);
 
         if (freshEval.allMet) {
           setScannedScore(100);
           setScannedDirection(freshEval.direction);
-          setScannedConditions(freshEval.conditions);
+          setScannedPillars(freshEval.pillars);
           setScanStatusMessage(null);
 
           if (soundEnabled) {
@@ -311,17 +311,17 @@ export default function App() {
           setActiveOrder(newOrder);
         } else {
           setScannedScore(0);
-          setScanStatusMessage('⚠️ CONFLUENCIA INSUFICIENTE (4/5) — ESPERANDO RETROCESO ÓPTIMO');
+          setScanStatusMessage(`⚠️ SIN CONFLUENCIA (${freshEval.pillars.filter((p) => p.met).length}/4) — ESPERANDO RETROCESO EN ZONA`);
           setTimeout(() => {
             setScanStatusMessage(null);
-            setScannedConditions([]);
+            setScannedPillars([]);
           }, 3000);
         }
       }
-    }, 3000 / 5);
+    }, 1000 / 4);
   };
 
-  // Active Order Timer & Evaluation
+  // Active Order Timer & Evaluation (Reset to 0% rest when finished)
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -365,7 +365,7 @@ export default function App() {
           });
 
           setScannedScore(0);
-          setScannedConditions([]);
+          setScannedPillars([]);
           setScanStatusMessage(null);
           return null;
         }
@@ -380,14 +380,14 @@ export default function App() {
   const handleSelectBestPair = () => {
     setSelectedPair(bestPair);
     setScannedScore(0);
-    setScannedConditions([]);
+    setScannedPillars([]);
     setScanStatusMessage(null);
     scanTrendStrengths();
   };
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Top Bar with Best Pair Detector */}
+      {/* Top Bar */}
       <TopBar
         selectedPair={selectedPair}
         onSelectPair={setSelectedPair}
@@ -416,12 +416,11 @@ export default function App() {
         />
         <SignalRing
           score={scannedScore}
-          conditions={scannedConditions.length > 0 ? scannedConditions : [
-            { id: 1, name: 'Tendencia Rápida (EMA 9 vs EMA 21)', description: '', met: false, detail: '' },
-            { id: 2, name: 'Posición Bollinger (14,2)', description: '', met: false, detail: '' },
-            { id: 3, name: 'Fuerza RSI (7)', description: '', met: false, detail: '' },
-            { id: 4, name: 'Momentum Estocástico (5,3,3)', description: '', met: false, detail: '' },
-            { id: 5, name: 'Gatillo de Vela Actual', description: '', met: false, detail: '' },
+          pillars={scannedPillars.length > 0 ? scannedPillars : [
+            { id: 1, name: 'Pilar 1 — Estructura y Tendencia (EMA 20/50)', description: '', met: false, detail: '' },
+            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger + EMA 20)', description: '', met: false, detail: '' },
+            { id: 3, name: 'Pilar 3 — Fuerza y Giro (RSI 7 + Estocástico)', description: '', met: false, detail: '' },
+            { id: 4, name: 'Pilar 4 — Gatillo de Vela (Acción Precio)', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
           activeOrder={activeOrder}

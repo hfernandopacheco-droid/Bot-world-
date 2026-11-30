@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play, ChevronDown, ChevronUp } from 'lucide-react';
-import { SignalCondition, SignalOrder, ForexPair, Timeframe } from '../types';
+import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
 
 interface SignalRingProps {
   score: number;
-  conditions: SignalCondition[];
+  pillars: PillarCondition[];
   direction: 'CALL' | 'PUT';
   activeOrder: SignalOrder | null;
   newsShieldActive: boolean;
@@ -22,7 +22,7 @@ interface SignalRingProps {
 
 export const SignalRing: React.FC<SignalRingProps> = ({
   score,
-  conditions,
+  pillars,
   direction,
   activeOrder,
   newsShieldActive,
@@ -37,13 +37,13 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   scanStatusMessage,
   isScanning,
 }) => {
-  const [expandedRuleId, setExpandedRuleId] = useState<number | null>(null);
+  const [expandedPillarId, setExpandedPillarId] = useState<number | null>(null);
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = isScanning ? circumference * 0.25 : circumference - (score / 100) * circumference;
 
-  const metCount = conditions.filter((c) => c.met).length;
+  const metCount = pillars.filter((p) => p.met).length;
 
   const isJPY = pair.includes('JPY');
   const decimals = isJPY ? 3 : 5;
@@ -54,11 +54,10 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const getShortName = (id: number, name: string) => {
     switch (id) {
-      case 1: return '1. Tendencia Rápida (EMA 9/21)';
-      case 2: return '2. Posición Bollinger (14,2)';
-      case 3: return '3. Fuerza RSI (7)';
-      case 4: return '4. Momentum Estocástico';
-      case 5: return '5. Gatillo de Vela Actual';
+      case 1: return '1. Estructura y Tendencia (EMA 20/50)';
+      case 2: return '2. Zona de Valor (Bollinger + EMA 20)';
+      case 3: return '3. Fuerza y Giro (RSI 7 + Estocástico)';
+      case 4: return '4. Gatillo de Vela (Acción Precio)';
       default: return name;
     }
   };
@@ -72,7 +71,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <Zap className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Armonía 5/5</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">4 Pilares VIP</span>
         </div>
 
         {/* Expiration Selector */}
@@ -106,12 +105,12 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           <Play className="w-4 h-4 fill-current" />
-          {isScanning ? 'EVALUANDO REGLAS CALIBRADAS...' : 'ANALIZAR ENTRADA'}
+          {isScanning ? 'EVALUANDO 4 PILARES...' : 'ANALIZAR ENTRADA'}
         </button>
 
         {scanStatusMessage && (
           <div className={`p-2.5 rounded-lg border text-center font-mono text-xs ${
-            scanStatusMessage.includes('CONFLUENCIA') ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-[#0B0E14] border-[#1E222D] text-amber-300'
+            scanStatusMessage.includes('SIN CONFLUENCIA') ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-[#0B0E14] border-[#1E222D] text-amber-300'
           }`}>
             {scanStatusMessage}
           </div>
@@ -188,7 +187,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               <div className="p-3 rounded-xl bg-rose-950/90 border border-rose-500 text-rose-200 text-xs animate-pulse">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Clock className="w-4 h-4 shrink-0" />
-                  <span>⚠️ PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
+                  <span>⚠️ EN PÉRDIDA: PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
                 </div>
                 <p className="text-[10px] text-gray-300 mt-1">Rebote en zona extrema confirmado. Coeficiente: 2.2x</p>
               </div>
@@ -211,7 +210,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                   cx="80"
                   cy="80"
                   r={radius}
-                  stroke={isScanning ? '#06B6D4' : metCount === 5 ? '#10B981' : '#06B6D4'}
+                  stroke={isScanning ? '#06B6D4' : metCount === 4 ? '#10B981' : '#06B6D4'}
                   strokeWidth="12"
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
@@ -222,54 +221,54 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center font-mono">
                 <span className="text-3xl font-extrabold text-white tracking-tight">{isScanning ? '100%' : `${Math.round(score)}%`}</span>
-                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Analizando...' : `${metCount} / 5 REGLAS`}</span>
+                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Analizando...' : `${metCount} / 4 PILARES`}</span>
               </div>
             </div>
 
             <div className="w-full mt-2">
               <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-400">
-                {score === 100 ? `Señal 5/5 OK: ${direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}` : 'En reposo. Pulsa "Analizar Entrada" para validar las 5 reglas.'}
+                {score === 100 ? `Señal 4/4 OK: ${direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}` : 'En reposo. Pulsa "Analizar Entrada" para validar los 4 pilares.'}
               </div>
             </div>
           </>
         )}
       </div>
 
-      {/* Compact Accordion Binary Rules */}
+      {/* Compact Accordion 4 Institutional Pillars */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
         <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>Reglas Binarias (Armonía 5/5)</span>
-          <span className="text-cyan-400">{metCount}/5 OK</span>
+          <span>4 Pilares Institucionales</span>
+          <span className="text-cyan-400">{metCount}/4 OK</span>
         </h4>
 
         <div className="space-y-2">
-          {conditions.map((cond) => {
-            const isExpanded = expandedRuleId === cond.id;
+          {pillars.map((pillar) => {
+            const isExpanded = expandedPillarId === pillar.id;
             return (
               <div
-                key={cond.id}
+                key={pillar.id}
                 className="rounded-lg border border-[#1E222D] bg-[#0B0E14] overflow-hidden transition"
               >
                 <button
-                  onClick={() => setExpandedRuleId(isExpanded ? null : cond.id)}
+                  onClick={() => setExpandedPillarId(isExpanded ? null : pillar.id)}
                   className="w-full p-2.5 flex items-center justify-between text-left hover:bg-[#1E222D]/30 transition font-mono text-xs"
                 >
                   <div className="flex items-center gap-2">
-                    {cond.met ? (
+                    {pillar.met ? (
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                     ) : (
                       <Clock className="w-4 h-4 text-gray-500 shrink-0" />
                     )}
-                    <span className="font-bold text-white">{getShortName(cond.id, cond.name)}</span>
+                    <span className="font-bold text-white">{getShortName(pillar.id, pillar.name)}</span>
                   </div>
                   {isExpanded ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
                 </button>
 
                 {isExpanded && (
                   <div className="px-3 pb-3 pt-1 border-t border-[#1E222D] text-[11px] font-mono text-cyan-300 bg-[#131722]/50 space-y-1">
-                    <p className="text-gray-300">{cond.description}</p>
+                    <p className="text-gray-300">{pillar.description}</p>
                     <div className="p-1.5 rounded bg-[#0B0E14] border border-[#1E222D] text-cyan-400">
-                      {cond.detail}
+                      {pillar.detail}
                     </div>
                   </div>
                 )}

@@ -12,8 +12,8 @@ export interface Candle {
 }
 
 export interface TechnicalIndicators {
-  ema9: number;
-  ema21: number;
+  ema20: number;
+  ema50: number;
   bollingerUpper: number;
   bollingerMiddle: number;
   bollingerLower: number;
@@ -23,7 +23,7 @@ export interface TechnicalIndicators {
   rejectionWick: boolean;
 }
 
-export interface SignalCondition {
+export interface PillarCondition {
   id: number;
   name: string;
   description: string;
