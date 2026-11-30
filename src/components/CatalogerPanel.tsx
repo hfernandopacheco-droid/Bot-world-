@@ -22,7 +22,10 @@ export const CatalogerPanel: React.FC<CatalogerPanelProps> = ({ history, onClear
       return;
     }
     const headers = ['ID', 'Hora', 'Par', 'Temporalidad', 'Direccion', 'Entrada', 'Cierre', 'Resultado', 'Recomendacion'];
-    const rows = history.map((h) => [h.id, h.time, h.pair, h.timeframe, h.direction, h.entryPrice, h.closePrice, h.result, h.recommendation]);
+    const rows = history.map((h) => {
+      const dec = h.pair.includes('JPY') ? 3 : 6;
+      return [h.id, h.time, h.pair, h.timeframe, h.direction, h.entryPrice.toFixed(dec), h.closePrice.toFixed(dec), h.result, h.recommendation];
+    });
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
@@ -116,6 +119,7 @@ export const CatalogerPanel: React.FC<CatalogerPanelProps> = ({ history, onClear
               <tbody className="divide-y divide-[#1E222D] text-gray-200">
                 {history.map((h) => {
                   const isWin = h.result.includes('GANADA');
+                  const dec = h.pair.includes('JPY') ? 3 : 6;
                   return (
                     <tr key={h.id} className="hover:bg-[#1E222D]/40 transition">
                       <td className="p-3 text-gray-400">{h.time}</td>
@@ -124,8 +128,8 @@ export const CatalogerPanel: React.FC<CatalogerPanelProps> = ({ history, onClear
                       <td className={`p-3 font-bold ${h.direction === 'CALL' ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {h.direction}
                       </td>
-                      <td className="p-3">{h.entryPrice.toFixed(5)}</td>
-                      <td className="p-3">{h.closePrice.toFixed(5)}</td>
+                      <td className="p-3">{h.entryPrice.toFixed(dec)}</td>
+                      <td className="p-3">{h.closePrice.toFixed(dec)}</td>
                       <td className="p-3 font-bold">
                         {isWin ? (
                           <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -148,23 +152,27 @@ export const CatalogerPanel: React.FC<CatalogerPanelProps> = ({ history, onClear
       ) : (
         <div className="p-4 rounded-lg bg-[#0B0E14] border border-[#1E222D] flex flex-col gap-3">
           <div className="flex items-center justify-between text-xs font-mono text-gray-400">
-            <span>Balance Inicial Demo: <strong className="text-white">$10,000.00 USD</strong></span>
-            <span>Balance Actual: <strong className="text-emerald-400">${demoBalanceHistory[demoBalanceHistory.length - 1]?.balance.toFixed(2) || '10,000.00'} USD</strong></span>
+            <span>Evolución de Capital de Sesión (Demo VIP $10,000)</span>
+            <span className="text-emerald-400 font-bold">
+              ${demoBalanceHistory[demoBalanceHistory.length - 1]?.balance.toLocaleString()} USD
+            </span>
           </div>
-          <div className="h-48 flex items-end gap-1.5 pt-4 px-2 border-b border-[#1E222D]">
-            {demoBalanceHistory.map((pt, idx) => {
-              const minVal = 9500;
-              const maxVal = 11000;
-              const heightPercent = Math.max(10, Math.min(100, ((pt.balance - minVal) / (maxVal - minVal)) * 100));
+          <div className="h-36 flex items-end gap-3 pt-4 px-2 border-b border-[#1E222D]">
+            {demoBalanceHistory.map((item, index) => {
+              const minVal = Math.min(...demoBalanceHistory.map(b => b.balance));
+              const maxVal = Math.max(...demoBalanceHistory.map(b => b.balance));
+              const range = maxVal - minVal || 1;
+              const heightPct = Math.max(20, ((item.balance - minVal) / range) * 80);
               return (
-                <div key={idx} className="flex-1 flex flex-col items-center gap-1 group relative">
-                  <div
-                    className="w-full bg-cyan-500 rounded-t hover:bg-cyan-400 transition"
-                    style={{ height: `${heightPercent}%` }}
-                  />
-                  <div className="absolute -top-8 bg-[#131722] border border-[#1E222D] text-white text-[10px] font-mono px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition whitespace-nowrap z-20">
-                    {pt.time}: ${pt.balance.toFixed(2)}
+                <div key={index} className="flex-1 flex flex-col items-center gap-1 h-full justify-end group">
+                  <div className="text-[10px] font-mono text-cyan-400 opacity-0 group-hover:opacity-100 transition">
+                    ${item.balance}
                   </div>
+                  <div
+                    className="w-full bg-cyan-500/30 group-hover:bg-cyan-500 rounded-t transition-all"
+                    style={{ height: `${heightPct}%` }}
+                  ></div>
+                  <span className="text-[10px] font-mono text-gray-500">{item.time}</span>
                 </div>
               );
             })}

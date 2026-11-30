@@ -232,36 +232,7 @@ export default function App() {
     fetchMarketData();
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
-  // 12-Second Lightweight /price Polling (5 calls/min)
-  useEffect(() => {
-    if (!apiKey.trim()) return;
-
-    const priceInterval = setInterval(async () => {
-      try {
-        const res = await fetch(`https://api.twelvedata.com/price?symbol=${selectedPair}&apikey=${apiKey.trim()}`);
-        const data = await res.json();
-        if (data && data.price) {
-          const realPrice = parseFloat(data.price);
-          setCurrentPrice(realPrice);
-
-          setCandles((prev) => {
-            if (prev.length === 0) return prev;
-            const updated = [...prev];
-            const last = { ...updated[updated.length - 1] };
-            last.close = realPrice;
-            last.high = Math.max(last.high, realPrice);
-            last.low = Math.min(last.low, realPrice);
-            updated[updated.length - 1] = last;
-            return updated;
-          });
-        }
-      } catch {
-        // ignore
-      }
-    }, 12000);
-
-    return () => clearInterval(priceInterval);
-  }, [selectedPair, apiKey]);
+  // Background polling removed: 100% of Twelve Data API quota reserved exclusively for manual scans and Active Radar
 
   // Trigger Signal Order helper
   const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[]) => {
