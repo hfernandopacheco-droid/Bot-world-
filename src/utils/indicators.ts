@@ -71,7 +71,7 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   const totalRange = currentCandle.high - currentCandle.low;
   const upperWick = currentCandle.high - Math.max(currentCandle.open, currentCandle.close);
   const lowerWick = Math.min(currentCandle.open, currentCandle.close) - currentCandle.low;
-  const rejectionWick = totalRange > 0 && (upperWick > body * 0.4 || lowerWick > body * 0.4);
+  const rejectionWick = totalRange > 0 && (upperWick > body * 0.3 || lowerWick > body * 0.3);
 
   return {
     ema20,
@@ -86,59 +86,59 @@ export function calculateIndicators(candles: Candle[]): TechnicalIndicators {
   };
 }
 
-export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle[]): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean } {
+export function evaluatePillars(indicators: TechnicalIndicators, candles: Candle[], livePrice?: number): { pillars: PillarCondition[]; direction: 'CALL' | 'PUT'; score: number; allMet: boolean } {
   const currentCandle = candles[candles.length - 1] || { open: 1, close: 1, high: 1, low: 1 };
-  const currentClose = currentCandle.close;
+  const currentClose = livePrice !== undefined ? livePrice : currentCandle.close;
 
   // Determine direction based on EMA 20 vs 50
   const direction: 'CALL' | 'PUT' = indicators.ema20 >= indicators.ema50 ? 'CALL' : 'PUT';
 
-  // Pillar 1: Structure & Trend (EMA 20 vs EMA 50)
-  const p1 = direction === 'CALL' ? indicators.ema20 > indicators.ema50 : indicators.ema20 < indicators.ema50;
+  // Pillar 1: Trend (EMA 20 vs EMA 50)
+  const p1 = direction === 'CALL' ? indicators.ema20 >= indicators.ema50 : indicators.ema20 <= indicators.ema50;
 
-  // Pillar 2: Value Zone (Bollinger 20,2 + EMA 20)
+  // Pillar 2: Value Zone (Bollinger 20,2 + EMA 20) - without extreme puncture of opposite band
   const p2 = direction === 'CALL'
-    ? currentClose >= indicators.ema20 * 0.9995 && currentClose <= indicators.bollingerUpper
-    : currentClose <= indicators.ema20 * 1.0005 && currentClose >= indicators.bollingerLower;
+    ? currentClose >= indicators.bollingerLower && currentClose <= indicators.bollingerUpper * 1.002
+    : currentClose <= indicators.bollingerUpper && currentClose >= indicators.bollingerLower * 0.998;
 
-  // Pillar 3: Strength & Momentum (RSI 7 + Stoch 5,3,3)
+  // Pillar 3: Momentum RSI 7 + Stochastic 5,3,3
   const p3 = direction === 'CALL'
-    ? indicators.rsi >= 45 && indicators.rsi <= 70 && indicators.stochK > indicators.stochD
-    : indicators.rsi >= 30 && indicators.rsi <= 55 && indicators.stochK < indicators.stochD;
+    ? indicators.rsi >= 48 && indicators.rsi <= 72 && indicators.stochK >= indicators.stochD - 3
+    : indicators.rsi >= 28 && indicators.rsi <= 52 && indicators.stochK <= indicators.stochD + 3;
 
-  // Pillar 4: Candle Trigger (Price Action)
+  // Pillar 4: Trigger Candle (Price Action)
   const p4 = direction === 'CALL'
-    ? currentCandle.close >= currentCandle.open || indicators.rejectionWick
-    : currentCandle.close <= currentCandle.open || indicators.rejectionWick;
+    ? currentClose >= currentCandle.open * 0.9998
+    : currentClose <= currentCandle.open * 1.0002;
 
   const pillars: PillarCondition[] = [
     {
       id: 1,
-      name: 'Pilar 1 — Estructura y Tendencia (EMA 20/50)',
-      description: direction === 'CALL' ? 'EMA 20 > EMA 50 (Alcista)' : 'EMA 20 < EMA 50 (Bajista)',
+      name: 'Pilar 1 — Tendencia EMA 20/50',
+      description: direction === 'CALL' ? 'EMA 20 >= EMA 50 (Alcista)' : 'EMA 20 <= EMA 50 (Bajista)',
       met: p1,
       detail: `EMA20: ${indicators.ema20.toFixed(5)} | EMA50: ${indicators.ema50.toFixed(5)}`,
     },
     {
       id: 2,
-      name: 'Pilar 2 — Zona de Valor (Bollinger 20,2 + EMA 20)',
-      description: 'Precio cerca de EMA 20 o rebotando en borde favorable',
+      name: 'Pilar 2 — Zona de Valor (Bollinger)',
+      description: 'Precio operando a favor de EMA 20 sin perforación extrema',
       met: p2,
-      detail: `Precio: ${currentClose.toFixed(5)} | EMA20: ${indicators.ema20.toFixed(5)}`,
+      detail: `Precio: ${currentClose.toFixed(5)} | Banda Media: ${indicators.bollingerMiddle.toFixed(5)}`,
     },
     {
       id: 3,
-      name: 'Pilar 3 — Fuerza y Giro (RSI 7 + Estocástico)',
-      description: direction === 'CALL' ? 'RSI 45-70 y %K > %D' : 'RSI 30-55 y %K < %D',
+      name: 'Pilar 3 — Momentum RSI 7 + Estocástico',
+      description: direction === 'CALL' ? 'RSI 48-72 y %K >= %D' : 'RSI 28-52 y %K <= %D',
       met: p3,
       detail: `RSI: ${indicators.rsi.toFixed(1)} | %K: ${indicators.stochK.toFixed(1)} | %D: ${indicators.stochD.toFixed(1)}`,
     },
     {
       id: 4,
-      name: 'Pilar 4 — Gatillo de Vela (Acción del Precio)',
-      description: 'Impulso o mecha de rechazo en la dirección correcta',
+      name: 'Pilar 4 — Vela Gatillo (Acción Precio)',
+      description: direction === 'CALL' ? 'Precio actual > Apertura de vela' : 'Precio actual < Apertura de vela',
       met: p4,
-      detail: `Apertura: ${currentCandle.open.toFixed(5)} | Cierre: ${currentCandle.close.toFixed(5)}`,
+      detail: `Apertura: ${currentCandle.open.toFixed(5)} | Actual: ${currentClose.toFixed(5)}`,
     },
   ];
 

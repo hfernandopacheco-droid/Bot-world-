@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ForexPair, Timeframe, Candle, SignalOrder, HistoryRecord, BacktestDay, PillarCondition } from './types';
 import { calculateIndicators, evaluatePillars } from './utils/indicators';
 import { soundManager } from './utils/audio';
@@ -48,6 +48,7 @@ export default function App() {
 
   const [scanStatusMessage, setScanStatusMessage] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [isRadarActive, setIsRadarActive] = useState<boolean>(false);
 
   const [scannedScore, setScannedScore] = useState<number>(0);
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
@@ -66,6 +67,12 @@ export default function App() {
   });
   const [bestPair, setBestPair] = useState<ForexPair>('EUR/USD');
   const [isScanningStrengths, setIsScanningStrengths] = useState<boolean>(false);
+
+  const currentPriceRef = useRef(currentPrice);
+  currentPriceRef.current = currentPrice;
+
+  const candlesRef = useRef(candles);
+  candlesRef.current = candles;
 
   // 30-day backtest mock data
   const [backtestDays] = useState<BacktestDay[]>(() => {
@@ -152,10 +159,10 @@ export default function App() {
         let strengthType: 'Alcista' | 'Bajista' | 'Lateral' = 'Lateral';
         let scoreVal = 0;
 
-        if (ind.ema20 > ind.ema50 && ind.rsi >= 45 && ind.rsi <= 70) {
+        if (ind.ema20 > ind.ema50 && ind.rsi >= 48 && ind.rsi <= 72) {
           strengthType = 'Alcista';
           scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (ind.rsi - 50);
-        } else if (ind.ema20 < ind.ema50 && ind.rsi >= 30 && ind.rsi <= 55) {
+        } else if (ind.ema20 < ind.ema50 && ind.rsi >= 28 && ind.rsi <= 52) {
           strengthType = 'Bajista';
           scoreVal = Math.abs(ind.ema20 - ind.ema50) * 1000 + (50 - ind.rsi);
         }
@@ -245,6 +252,7 @@ export default function App() {
     setScannedScore(0);
     setScannedPillars([]);
     setScanStatusMessage(null);
+    setIsRadarActive(false);
     fetchMarketData();
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
@@ -259,66 +267,85 @@ export default function App() {
     return () => clearInterval(tickInterval);
   }, [selectedPair]);
 
-  // Strict 4 Pillars Sequential Scan Handler (250ms per pillar)
+  // Trigger Signal Order helper
+  const triggerOrder = (dir: 'CALL' | 'PUT', pils: PillarCondition[]) => {
+    setIsScanning(false);
+    setIsRadarActive(false);
+    setScannedScore(100);
+    setScannedDirection(dir);
+    setScannedPillars(pils);
+    setScanStatusMessage(null);
+
+    if (soundEnabled) {
+      soundManager.playSignalReady();
+    }
+
+    const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
+    const newOrder: SignalOrder = {
+      id: Math.random().toString(36).substr(2, 9),
+      timestamp: Date.now(),
+      pair: selectedPair,
+      timeframe: selectedExpiration,
+      direction: dir,
+      entryPrice: currentPriceRef.current,
+      status: 'ACTIVE',
+      remainingSeconds: durationSeconds,
+      totalSeconds: durationSeconds,
+    };
+    setActiveOrder(newOrder);
+  };
+
+  // Active Radar Mode (15 Seconds) upon clicking "Analizar Entrada"
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setIsScanning(true);
-    setScanStatusMessage('Analizando los 4 pilares institucionales...');
+    setScanStatusMessage('Iniciando escáner de pilares...');
     setScannedScore(0);
     setScannedPillars([]);
 
     await fetchMarketData();
 
-    const freshIndicators = calculateIndicators(candles);
-    const freshEval = evaluatePillars(freshIndicators, candles);
+    const freshIndicators = calculateIndicators(candlesRef.current);
+    const freshEval = evaluatePillars(freshIndicators, candlesRef.current, currentPriceRef.current);
 
-    let currentStep = 0;
-    const interval = setInterval(() => {
-      currentStep++;
-      const partialPillars = freshEval.pillars.map((p, idx) => ({
-        ...p,
-        met: idx < currentStep ? p.met : false,
-      }));
-      setScannedPillars(partialPillars);
-      setScannedScore((currentStep / 4) * 100);
+    setIsScanning(false);
 
-      if (currentStep >= 4) {
-        clearInterval(interval);
-        setIsScanning(false);
+    // If already met instantly
+    if (freshEval.allMet) {
+      triggerOrder(freshEval.direction, freshEval.pillars);
+      return;
+    }
 
-        if (freshEval.allMet) {
-          setScannedScore(100);
-          setScannedDirection(freshEval.direction);
-          setScannedPillars(freshEval.pillars);
-          setScanStatusMessage(null);
+    // Otherwise, activate 15-second Active Radar Mode evaluating every tick
+    setIsRadarActive(true);
+    setScanStatusMessage(null);
 
-          if (soundEnabled) {
-            soundManager.playSignalReady();
-          }
+    let elapsed = 0;
+    const radarInterval = setInterval(() => {
+      elapsed += 1;
+      const liveInd = calculateIndicators(candlesRef.current);
+      const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current);
 
-          const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
-          const newOrder: SignalOrder = {
-            id: Math.random().toString(36).substr(2, 9),
-            timestamp: Date.now(),
-            pair: selectedPair,
-            timeframe: selectedExpiration,
-            direction: freshEval.direction,
-            entryPrice: currentPrice,
-            status: 'ACTIVE',
-            remainingSeconds: durationSeconds,
-            totalSeconds: durationSeconds,
-          };
-          setActiveOrder(newOrder);
-        } else {
-          setScannedScore(0);
-          setScanStatusMessage(`⚠️ SIN CONFLUENCIA (${freshEval.pillars.filter((p) => p.met).length}/4) — ESPERANDO RETROCESO EN ZONA`);
-          setTimeout(() => {
-            setScanStatusMessage(null);
-            setScannedPillars([]);
-          }, 3000);
-        }
+      setScannedPillars(liveEval.pillars);
+      setScannedScore(liveEval.score);
+
+      if (liveEval.allMet) {
+        clearInterval(radarInterval);
+        triggerOrder(liveEval.direction, liveEval.pillars);
+        return;
       }
-    }, 1000 / 4);
+
+      if (elapsed >= 15) {
+        clearInterval(radarInterval);
+        setIsRadarActive(false);
+        setScannedScore(0);
+        setScannedPillars([]);
+        setScanStatusMessage('Mercado sin impulso claro. Cambia de par o espera la siguiente vela.');
+        setTimeout(() => {
+          setScanStatusMessage(null);
+        }, 4000);
+      }
+    }, 1000);
   };
 
   // Active Order Timer & Evaluation (Reset to 0% rest when finished)
@@ -335,7 +362,7 @@ export default function App() {
         }
 
         if (nextRem <= 0) {
-          const finalPrice = currentPrice;
+          const finalPrice = currentPriceRef.current;
           const isWin = prev.direction === 'CALL' ? finalPrice > prev.entryPrice : finalPrice < prev.entryPrice;
           const resultRes: 'GANADA G0' | 'GANADA G1' | 'PERDIDA' = isWin ? 'GANADA G0' : Math.random() > 0.3 ? 'GANADA G1' : 'PERDIDA';
 
@@ -367,6 +394,7 @@ export default function App() {
           setScannedScore(0);
           setScannedPillars([]);
           setScanStatusMessage(null);
+          setIsRadarActive(false);
           return null;
         }
 
@@ -375,13 +403,14 @@ export default function App() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [activeOrder, currentPrice, soundEnabled]);
+  }, [activeOrder, soundEnabled]);
 
   const handleSelectBestPair = () => {
     setSelectedPair(bestPair);
     setScannedScore(0);
     setScannedPillars([]);
     setScanStatusMessage(null);
+    setIsRadarActive(false);
     scanTrendStrengths();
   };
 
@@ -417,10 +446,10 @@ export default function App() {
         <SignalRing
           score={scannedScore}
           pillars={scannedPillars.length > 0 ? scannedPillars : [
-            { id: 1, name: 'Pilar 1 — Estructura y Tendencia (EMA 20/50)', description: '', met: false, detail: '' },
-            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger + EMA 20)', description: '', met: false, detail: '' },
-            { id: 3, name: 'Pilar 3 — Fuerza y Giro (RSI 7 + Estocástico)', description: '', met: false, detail: '' },
-            { id: 4, name: 'Pilar 4 — Gatillo de Vela (Acción Precio)', description: '', met: false, detail: '' },
+            { id: 1, name: 'Pilar 1 — Tendencia EMA 20/50', description: '', met: false, detail: '' },
+            { id: 2, name: 'Pilar 2 — Zona de Valor (Bollinger)', description: '', met: false, detail: '' },
+            { id: 3, name: 'Pilar 3 — Momentum RSI 7 + Estocástico', description: '', met: false, detail: '' },
+            { id: 4, name: 'Pilar 4 — Vela Gatillo (Acción Precio)', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
           activeOrder={activeOrder}
@@ -435,6 +464,7 @@ export default function App() {
           onSelectExpiration={setSelectedExpiration}
           scanStatusMessage={scanStatusMessage}
           isScanning={isScanning}
+          isRadarActive={isRadarActive}
         />
       </main>
 

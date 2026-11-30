@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play, ChevronDown, ChevronUp } from 'lucide-react';
+import { CheckCircle2, Clock, ShieldAlert, Zap, TrendingUp, TrendingDown, Volume2, VolumeX, Play, ChevronDown, ChevronUp, Radar } from 'lucide-react';
 import { PillarCondition, SignalOrder, ForexPair, Timeframe } from '../types';
 
 interface SignalRingProps {
@@ -18,6 +18,7 @@ interface SignalRingProps {
   onSelectExpiration: (tf: Timeframe) => void;
   scanStatusMessage: string | null;
   isScanning: boolean;
+  isRadarActive: boolean;
 }
 
 export const SignalRing: React.FC<SignalRingProps> = ({
@@ -36,12 +37,13 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   onSelectExpiration,
   scanStatusMessage,
   isScanning,
+  isRadarActive,
 }) => {
   const [expandedPillarId, setExpandedPillarId] = useState<number | null>(null);
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = isScanning ? circumference * 0.25 : circumference - (score / 100) * circumference;
+  const strokeDashoffset = isScanning || isRadarActive ? circumference * 0.25 : circumference - (score / 100) * circumference;
 
   const metCount = pillars.filter((p) => p.met).length;
 
@@ -54,10 +56,10 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const getShortName = (id: number, name: string) => {
     switch (id) {
-      case 1: return '1. Estructura y Tendencia (EMA 20/50)';
-      case 2: return '2. Zona de Valor (Bollinger + EMA 20)';
-      case 3: return '3. Fuerza y Giro (RSI 7 + Estocástico)';
-      case 4: return '4. Gatillo de Vela (Acción Precio)';
+      case 1: return '1. Tendencia EMA 20/50';
+      case 2: return '2. Zona de Valor (Bollinger)';
+      case 3: return '3. Momentum RSI 7 + Estocástico';
+      case 4: return '4. Vela Gatillo (Acción Precio)';
       default: return name;
     }
   };
@@ -71,7 +73,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <Zap className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">4 Pilares VIP</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Radar 15s</span>
         </div>
 
         {/* Expiration Selector */}
@@ -97,24 +99,16 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         {/* Analizar Entrada Button */}
         <button
           onClick={onScanNow}
-          disabled={isScanning || newsShieldActive}
+          disabled={isScanning || isRadarActive || newsShieldActive}
           className={`w-full py-3.5 rounded-xl font-mono font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
             newsShieldActive
               ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
               : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60'
           }`}
         >
-          <Play className="w-4 h-4 fill-current" />
-          {isScanning ? 'EVALUANDO 4 PILARES...' : 'ANALIZAR ENTRADA'}
+          {isRadarActive ? <Radar className="w-4 h-4 animate-spin text-cyan-300" /> : <Play className="w-4 h-4 fill-current" />}
+          {isRadarActive ? '📡 RADAR EN VIVO (15s)...' : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA'}
         </button>
-
-        {scanStatusMessage && (
-          <div className={`p-2.5 rounded-lg border text-center font-mono text-xs ${
-            scanStatusMessage.includes('SIN CONFLUENCIA') ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-[#0B0E14] border-[#1E222D] text-amber-300'
-          }`}>
-            {scanStatusMessage}
-          </div>
-        )}
       </div>
 
       {/* Probability Core / Active Trade Box */}
@@ -187,7 +181,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               <div className="p-3 rounded-xl bg-rose-950/90 border border-rose-500 text-rose-200 text-xs animate-pulse">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Clock className="w-4 h-4 shrink-0" />
-                  <span>⚠️ EN PÉRDIDA: PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
+                  <span>⚠️ PREPARAR MARTINGALA G1 EN LA SIGUIENTE VELA</span>
                 </div>
                 <p className="text-[10px] text-gray-300 mt-1">Rebote en zona extrema confirmado. Coeficiente: 2.2x</p>
               </div>
@@ -195,7 +189,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         ) : (
           <>
-            {/* Circular Progress Ring in Idle / Scan State */}
+            {/* Circular Progress Ring in Idle / Radar State */}
             <div className="relative flex items-center justify-center my-3">
               <svg className="w-40 h-40 transform -rotate-90">
                 <circle
@@ -210,7 +204,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                   cx="80"
                   cy="80"
                   r={radius}
-                  stroke={isScanning ? '#06B6D4' : metCount === 4 ? '#10B981' : '#06B6D4'}
+                  stroke={isRadarActive ? '#06B6D4' : metCount === 4 ? '#10B981' : '#06B6D4'}
                   strokeWidth="12"
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
@@ -220,14 +214,20 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 />
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center font-mono">
-                <span className="text-3xl font-extrabold text-white tracking-tight">{isScanning ? '100%' : `${Math.round(score)}%`}</span>
-                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isScanning ? 'Analizando...' : `${metCount} / 4 PILARES`}</span>
+                <span className="text-3xl font-extrabold text-white tracking-tight">{isRadarActive ? '100%' : `${Math.round(score)}%`}</span>
+                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isRadarActive ? 'Radar Activo' : `${metCount} / 4 PILARES`}</span>
               </div>
             </div>
 
             <div className="w-full mt-2">
-              <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-400">
-                {score === 100 ? `Señal 4/4 OK: ${direction === 'CALL' ? 'SUBE (CALL)' : 'BAJA (PUT)'}` : 'En reposo. Pulsa "Analizar Entrada" para validar los 4 pilares.'}
+              <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-300">
+                {isRadarActive ? (
+                  <span className="text-cyan-400 font-bold animate-pulse">📡 RADAR ACTIVO: ESPERANDO GATILLO EN VIVO...</span>
+                ) : scanStatusMessage ? (
+                  <span className="text-amber-300">{scanStatusMessage}</span>
+                ) : (
+                  <span>En reposo. Pulsa "Analizar Entrada" para buscar gatillo.</span>
+                )}
               </div>
             </div>
           </>
