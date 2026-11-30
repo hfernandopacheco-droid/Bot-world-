@@ -74,7 +74,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  const currentRadarScore = Math.round(radarScoreMap[radarAsset] || 72);
+  const currentRadarScore = Math.round(radarScoreMap[radarAsset] || 75);
 
   return (
     <header className="flex flex-col gap-3 bg-[#131722] border-b border-[#1E222D] px-6 py-3 select-none">
@@ -82,12 +82,12 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="flex flex-col lg:flex-row items-center justify-between gap-3">
         <div className="flex items-center gap-4 w-full lg:w-auto justify-between lg:justify-start">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center font-mono font-bold text-cyan-400">
-              EQ
+            <div className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center justify-center font-mono font-bold text-red-500">
+              DR
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">IQ OPTION QUANT PRO</h1>
-              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">IQ Option Terminal</span>
+              <h1 className="text-sm font-bold tracking-wider text-white font-mono leading-tight">DERIV QUANT PRO</h1>
+              <span className="text-[10px] text-gray-400 font-mono tracking-widest uppercase">RISE / FALL • DURATION TERMINAL</span>
             </div>
           </div>
 
@@ -105,8 +105,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Dynamic CET Session Badge */}
-        <div className="flex items-center gap-2 bg-[#0B0E14] border border-[#1E222D] px-3.5 py-1.5 rounded-lg text-xs font-mono text-cyan-300">
-          <Globe className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+        <div className="flex items-center gap-2 bg-[#0B0E14] border border-[#1E222D] px-3.5 py-1.5 rounded-lg text-xs font-mono text-red-300">
+          <Globe className="w-3.5 h-3.5 text-red-400 animate-pulse" />
           <span>{sessionBadge}</span>
         </div>
 
@@ -128,7 +128,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={onOpenBacktest}
             title="Backtest 30 Días"
-            className="p-2 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-gray-400 hover:text-cyan-400 transition"
+            className="p-2 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-gray-400 hover:text-red-400 transition"
           >
             <BarChart3 className="w-4 h-4" />
           </button>
@@ -151,7 +151,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <select
               value={selectedPair}
               onChange={(e) => onSelectPair(e.target.value as ForexPair)}
-              className="w-full appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3.5 py-2.5 pr-8 focus:border-cyan-500 focus:outline-none cursor-pointer"
+              className="w-full appearance-none bg-[#0B0E14] border border-[#1E222D] text-white font-mono font-bold text-xs rounded-lg px-3.5 py-2.5 pr-8 focus:border-red-500 focus:outline-none cursor-pointer"
             >
               {ALL_ASSETS.map((pair) => {
                 const str = pairStrengths[pair];
@@ -166,26 +166,26 @@ export const TopBar: React.FC<TopBarProps> = ({
             <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
-          {/* Clean Radar Button without direction */}
+          {/* Clean Radar Button */}
           <div className="relative">
             <button
               onClick={() => setIsRadarDropdownOpen(!isRadarDropdownOpen)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap bg-gradient-to-r from-cyan-600/20 to-blue-600/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-600/30"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition shadow-md whitespace-nowrap bg-gradient-to-r from-red-600/20 to-orange-600/20 border border-red-500/40 text-red-300 hover:bg-red-600/30"
             >
               <Radar className="w-3.5 h-3.5 animate-spin" />
-              <span>{`⚡ RADAR: ${radarAsset} (${currentRadarScore}% Listo) ▾`}</span>
+              <span>{`⚡ DERIV RADAR: ${radarAsset} (${currentRadarScore}% Listo) ▾`}</span>
             </button>
 
             {isRadarDropdownOpen && (
               <div className="absolute left-0 mt-2 w-72 bg-[#131722] border border-[#1E222D] rounded-xl shadow-2xl z-50 p-3 flex flex-col gap-2 font-mono text-xs">
                 <div className="text-[10px] text-gray-400 uppercase tracking-wider pb-2 border-b border-[#1E222D] flex items-center justify-between">
-                  <span>Activos Monitoreados en Vivo</span>
-                  <span className="text-cyan-400">Rotación 12s</span>
+                  <span>Activos Monitoreados Rise/Fall</span>
+                  <span className="text-red-400">Rotación 12s</span>
                 </div>
                 <div className="flex flex-col gap-1 max-h-64 overflow-y-auto">
                   {ALL_ASSETS.map((asset) => {
-                    const sc = Math.round(radarScoreMap[asset] || 65);
-                    const statusText = sc >= 82 ? `${sc}% Listo 🔥` : `${sc}% Monitoreando`;
+                    const sc = Math.round(radarScoreMap[asset] || 75);
+                    const statusText = sc >= 80 ? `${sc}% Listo 🔥` : `${sc}% Monitoreando`;
                     return (
                       <button
                         key={asset}
@@ -196,7 +196,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                         className="flex items-center justify-between p-2 rounded hover:bg-[#1E222D] transition text-left"
                       >
                         <span className="font-bold text-white">{asset}</span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sc >= 82 ? 'bg-emerald-500/20 text-emerald-400' : 'text-gray-400'}`}>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sc >= 80 ? 'bg-emerald-500/20 text-emerald-400' : 'text-gray-400'}`}>
                           {statusText}
                         </span>
                       </button>
@@ -215,7 +215,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               key={tf}
               onClick={() => onSelectTimeframe(tf)}
               className={`px-4 py-1.5 text-xs font-mono font-bold rounded-md transition ${
-                selectedTimeframe === tf ? 'bg-[#1E222D] text-cyan-400 border border-cyan-500/30 shadow' : 'text-gray-400 hover:text-white'
+                selectedTimeframe === tf ? 'bg-[#1E222D] text-red-400 border border-red-500/30 shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
               {tf === '1M' ? '1 MIN' : tf === '2M' ? '2 MIN' : tf === '5M' ? '5 MIN' : '10 MIN'}
