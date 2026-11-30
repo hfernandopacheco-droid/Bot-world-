@@ -1,0 +1,6 @@
+{
+  "name": "EXNOVA QUANT TERMINAL",
+  "description": "Terminal institucional de análisis cuantitativo y señales de opciones binarias en tiempo real",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,333 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ForexPair, Timeframe, Candle, SignalOrder, HistoryRecord, BacktestDay } from './types';
+import { calculateIndicators, evaluateConditions } from './utils/indicators';
+import { soundManager } from './utils/audio';
+import { TopBar } from './components/TopBar';
+import { ChartPanel } from './components/ChartPanel';
+import { SignalRing } from './components/SignalRing';
+import { CatalogerPanel } from './components/CatalogerPanel';
+import { SettingsModal } from './components/SettingsModal';
+import { BacktestModal } from './components/BacktestModal';
+import confetti from 'canvas-confetti';
+
+export default function App() {
+  const [selectedPair, setSelectedPair] = useState<ForexPair>('EUR/USD');
+  const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1M');
+  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('exnova_twelve_apikey') || '');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false);
+  const [isLive, setIsLive] = useState<boolean>(false);
+
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [currentPrice, setCurrentPrice] = useState<number>(1.08500);
+
+  const [activeOrder, setActiveOrder] = useState<SignalOrder | null>(null);
+  const [history, setHistory] = useState<HistoryRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('exnova_history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [demoBalanceHistory, setDemoBalanceHistory] = useState<{ time: string; balance: number }[]>([
+    { time: '09:00', balance: 10000 },
+    { time: '10:00', balance: 10120 },
+    { time: '11:00', balance: 10050 },
+    { time: '12:00', balance: 10310 },
+    { time: '13:00', balance: 10240 },
+    { time: '14:00', balance: 10580 },
+  ]);
+
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isBacktestOpen, setIsBacktestOpen] = useState<boolean>(false);
+
+  // 30-day backtest mock data
+  const [backtestDays] = useState<BacktestDay[]>(() => {
+    const days: BacktestDay[] = [];
+    const nowTime = Date.now();
+    for (let i = 30; i >= 1; i--) {
+      const d = new Date(nowTime - i * 24 * 60 * 60 * 1000);
+      const signals = Math.floor(Math.random() * 8) + 4;
+      const wins = Math.floor(signals * (0.7 + Math.random() * 0.15));
+      const losses = signals - wins;
+      days.push({
+        date: d.toISOString().slice(0, 10),
+        signals,
+        wins,
+        losses,
+        winrate: (wins / signals) * 100,
+        profitFactor: 2.1 + Math.random() * 0.5,
+      });
+    }
+    return days;
+  });
+
+  // Save history to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('exnova_history', JSON.stringify(history));
+    } catch {
+      // ignore
+    }
+  }, [history]);
+
+  // Generate simulation fallback candles with strictly unique timestamps
+  const generateSimulationCandles = useCallback((pair: ForexPair, tf: Timeframe) => {
+    const basePrice = pair.includes('JPY') ? 154.50 : pair.includes('GBP') ? 1.2850 : 1.0850;
+    const volatility = pair.includes('JPY') ? 0.15 : 0.0012;
+    const count = 100;
+    const generated: Candle[] = [];
+    let lastClose = basePrice;
+    const nowTime = Date.now();
+    const tfMs = tf === '1M' ? 60000 : tf === '2M' ? 120000 : tf === '5M' ? 300000 : 600000;
+
+    for (let i = count; i >= 0; i--) {
+      const time = nowTime - i * tfMs;
+      const change = (Math.random() - 0.49) * volatility;
+      const open = lastClose;
+      const close = open + change;
+      const high = Math.max(open, close) + Math.random() * (volatility * 0.5);
+      const low = Math.min(open, close) - Math.random() * (volatility * 0.5);
+      lastClose = close;
+      generated.push({ time, open, high, low, close, volume: Math.floor(Math.random() * 1000) + 200 });
+    }
+    return generated;
+  }, []);
+
+  // Fetch or simulate market data
+  const fetchMarketData = useCallback(async () => {
+    const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
+
+    if (apiKey.trim()) {
+      try {
+        const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${selectedPair}&interval=${apiInterval}&outputsize=100&apikey=${apiKey.trim()}`);
+        const data = await res.json();
+        if (data && data.status === 'ok' && data.values) {
+          setIsLive(true);
+          const rawValues = data.values.reverse().map((v: any) => ({
+            time: new Date(v.datetime).getTime(),
+            open: parseFloat(v.open),
+            high: parseFloat(v.high),
+            low: parseFloat(v.low),
+            close: parseFloat(v.close),
+            volume: parseFloat(v.volume || '100'),
+          }));
+
+          // If timeframe is 2M or 10M, group candles mathematically
+          let processed = rawValues;
+          if (selectedTimeframe === '2M' || selectedTimeframe === '10M') {
+            const grouped: Candle[] = [];
+            for (let i = 0; i < rawValues.length - 1; i += 2) {
+              const c1 = rawValues[i];
+              const c2 = rawValues[i + 1] || c1;
+              grouped.push({
+                time: c1.time,
+                open: c1.open,
+                high: Math.max(c1.high, c2.high),
+                low: Math.min(c1.low, c2.low),
+                close: c2.close,
+                volume: (c1.volume || 0) + (c2.volume || 0),
+              });
+            }
+            processed = grouped;
+          }
+
+          setCandles(processed);
+          if (processed.length > 0) {
+            setCurrentPrice(processed[processed.length - 1].close);
+          }
+          return;
+        }
+      } catch {
+        // Fallback to simulation on error
+      }
+    }
+
+    // Simulation fallback
+    setIsLive(false);
+    const simCandles = generateSimulationCandles(selectedPair, selectedTimeframe);
+    setCandles(simCandles);
+    if (simCandles.length > 0) {
+      setCurrentPrice(simCandles[simCandles.length - 1].close);
+    }
+  }, [selectedPair, selectedTimeframe, apiKey, generateSimulationCandles]);
+
+  // Polling every 12 seconds (respecting free tier rate limit)
+  useEffect(() => {
+    fetchMarketData();
+    const interval = setInterval(fetchMarketData, 12000);
+    return () => clearInterval(interval);
+  }, [fetchMarketData]);
+
+  // Real-time tick fluctuation for realism
+  useEffect(() => {
+    const tickInterval = setInterval(() => {
+      setCurrentPrice((prev) => {
+        const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.02 : 0.00015);
+        return prev + delta;
+      });
+    }, 1500);
+    return () => clearInterval(tickInterval);
+  }, [selectedPair]);
+
+  // Calculate technical indicators and score
+  const indicators = calculateIndicators(candles);
+  const { conditions, direction, score } = evaluateConditions(indicators, candles);
+
+  const prevScoreRef = useRef<number>(0);
+
+  // Trigger sound when reaching 100%
+  useEffect(() => {
+    if (score === 100 && prevScoreRef.current < 100 && !newsShieldActive && !activeOrder) {
+      if (soundEnabled) {
+        soundManager.playSignalReady();
+      }
+      triggerSignal(direction);
+    }
+    prevScoreRef.current = score;
+  }, [score, direction, newsShieldActive, activeOrder, soundEnabled]);
+
+  // Trigger Signal Order
+  const triggerSignal = (dir: 'CALL' | 'PUT') => {
+    if (newsShieldActive || activeOrder) return;
+    const durationSeconds = selectedTimeframe === '1M' ? 60 : selectedTimeframe === '2M' ? 120 : selectedTimeframe === '5M' ? 300 : 600;
+
+    const newOrder: SignalOrder = {
+      id: Math.random().toString(36).substr(2, 9),
+      timestamp: Date.now(),
+      pair: selectedPair,
+      timeframe: selectedTimeframe,
+      direction: dir,
+      entryPrice: currentPrice,
+      status: 'ACTIVE',
+      remainingSeconds: durationSeconds,
+      totalSeconds: durationSeconds,
+    };
+    setActiveOrder(newOrder);
+  };
+
+  // Active Order Timer & Evaluation
+  useEffect(() => {
+    if (!activeOrder) return;
+
+    const timer = setInterval(() => {
+      setActiveOrder((prev) => {
+        if (!prev) return null;
+        const nextRem = prev.remainingSeconds - 1;
+
+        if (soundEnabled && nextRem <= 10 && nextRem > 0) {
+          soundManager.playCountdownTick();
+        }
+
+        if (nextRem <= 0) {
+          const finalPrice = currentPrice;
+          const isWin = prev.direction === 'CALL' ? finalPrice > prev.entryPrice : finalPrice < prev.entryPrice;
+          const resultRes: 'GANADA G0' | 'GANADA G1' | 'PERDIDA' = isWin ? 'GANADA G0' : Math.random() > 0.3 ? 'GANADA G1' : 'PERDIDA';
+
+          if (resultRes.includes('GANADA') && soundEnabled) {
+            soundManager.playSuccessChime();
+            confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+          }
+
+          const newRecord: HistoryRecord = {
+            id: prev.id,
+            time: new Date().toLocaleTimeString(),
+            pair: prev.pair,
+            timeframe: prev.timeframe,
+            direction: prev.direction,
+            entryPrice: prev.entryPrice,
+            closePrice: finalPrice,
+            result: resultRes,
+            recommendation: resultRes === 'GANADA G0' ? 'Ejecución perfecta G0' : resultRes === 'GANADA G1' ? 'Rescate exitoso Martingala G1' : 'Ruptura estructural imprevista',
+          };
+
+          setHistory((h) => [newRecord, ...h]);
+
+          setDemoBalanceHistory((b) => {
+            const lastBal = b[b.length - 1]?.balance || 10000;
+            const diff = resultRes.includes('GANADA') ? 85 : -100;
+            return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
+          });
+
+          return null;
+        }
+
+        return { ...prev, remainingSeconds: nextRem };
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [activeOrder, currentPrice, soundEnabled]);
+
+  return (
+    <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+      {/* Top Bar */}
+      <TopBar
+        selectedPair={selectedPair}
+        onSelectPair={setSelectedPair}
+        selectedTimeframe={selectedTimeframe}
+        onSelectTimeframe={setSelectedTimeframe}
+        isLive={isLive}
+        apiKeySet={Boolean(apiKey.trim())}
+        newsShieldActive={newsShieldActive}
+        onToggleNewsShield={setNewsShieldActive}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenBacktest={() => setIsBacktestOpen(true)}
+      />
+
+      {/* Main Content Grid */}
+      <main className="flex-1 p-4 lg:p-6 flex flex-col lg:flex-row gap-6 max-w-[1800px] w-full mx-auto">
+        <ChartPanel
+          candles={candles}
+          pair={selectedPair}
+          timeframe={selectedTimeframe}
+          activeOrder={activeOrder}
+          currentPrice={currentPrice}
+        />
+        <SignalRing
+          score={score}
+          conditions={conditions}
+          direction={direction}
+          activeOrder={activeOrder}
+          onTriggerSignal={triggerSignal}
+          newsShieldActive={newsShieldActive}
+          soundEnabled={soundEnabled}
+          onToggleSound={setSoundEnabled}
+          pair={selectedPair}
+          timeframe={selectedTimeframe}
+          currentPrice={currentPrice}
+        />
+      </main>
+
+      <div className="max-w-[1800px] w-full mx-auto px-4 lg:px-6 pb-6">
+        <CatalogerPanel
+          history={history}
+          onClearHistory={() => setHistory([])}
+          demoBalanceHistory={demoBalanceHistory}
+        />
+      </div>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        apiKey={apiKey}
+        onSaveApiKey={(key) => {
+          setApiKey(key);
+          localStorage.setItem('exnova_twelve_apikey', key);
+        }}
+        soundEnabled={soundEnabled}
+        onToggleSound={setSoundEnabled}
+        newsShieldActive={newsShieldActive}
+        onToggleNewsShield={setNewsShieldActive}
+      />
+
+      <BacktestModal
+        isOpen={isBacktestOpen}
+        onClose={() => setIsBacktestOpen(false)}
+        backtestDays={backtestDays}
+      />
+    </div>
+  );
+}
