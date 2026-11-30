@@ -26,6 +26,9 @@ export default function App() {
   const [apiNotice, setApiNotice] = useState<string | null>(null);
 
   const [activeOrder, setActiveOrder] = useState<SignalOrder | null>(null);
+  const [g1PendingOrder, setG1PendingOrder] = useState<{ pair: ForexPair; direction: 'CALL' | 'PUT'; timeframe: Timeframe } | null>(null);
+  const g1TimeoutRef = useRef<any>(null);
+
   const [history, setHistory] = useState<HistoryRecord[]>(() => {
     try {
       const saved = localStorage.getItem('exnova_history');
@@ -225,6 +228,7 @@ export default function App() {
     setScannedDirection(dir);
     setScannedPillars(pils);
     setScanStatusMessage(null);
+    setG1PendingOrder(null);
 
     if (soundEnabled) {
       soundManager.playSignalReady();
@@ -246,7 +250,7 @@ export default function App() {
     setActiveOrder(newOrder);
   };
 
-  // 10-Second Real Audit Countdown (Directional Predictive Engine)
+  // 10-Second VIP Direct Signals Audit
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setScannedScore(0);
@@ -274,19 +278,45 @@ export default function App() {
         clearInterval(radarInterval);
         setIsRadarActive(false);
 
-        if (liveEval.score >= 75) {
-          triggerOrder(liveEval.direction, liveEval.pillars, liveEval.patternName, liveEval.score);
-        } else {
-          setScanStatusMessage(`Mercado indeciso (${liveEval.callPoints}% CALL vs ${liveEval.putPoints}% PUT). Cambia al mejor par sugerido en el Radar.`);
+        if (liveEval.score >= 50 && liveEval.patternName.includes('sin movimiento')) {
+          setScanStatusMessage(liveEval.patternName);
           setTimeout(() => {
             setScanStatusMessage(null);
           }, 6000);
+        } else {
+          triggerOrder(liveEval.direction, liveEval.pillars, liveEval.patternName, liveEval.score);
         }
       }
     }, 1000);
   };
 
-  // Active Order Timer
+  const handleActivateG1 = () => {
+    if (!g1PendingOrder) return;
+    const dir = g1PendingOrder.direction;
+    const tf = g1PendingOrder.timeframe;
+    setG1PendingOrder(null);
+
+    if (soundEnabled) {
+      soundManager.playSignalReady();
+    }
+
+    const durationSeconds = tf === '1M' ? 60 : tf === '2M' ? 120 : tf === '5M' ? 300 : 600;
+    const g1Order: SignalOrder = {
+      id: Math.random().toString(36).substr(2, 9),
+      timestamp: Date.now(),
+      pair: selectedPair,
+      timeframe: tf,
+      direction: dir,
+      entryPrice: currentPriceRef.current,
+      status: 'ACTIVE',
+      remainingSeconds: durationSeconds,
+      totalSeconds: durationSeconds,
+      recommendation: 'Recuperación Martingala G1 VIP',
+    };
+    setActiveOrder(g1Order);
+  };
+
+  // Active Order Timer & Evaluation
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -302,11 +332,17 @@ export default function App() {
         if (nextRem <= 0) {
           const finalPrice = currentPriceRef.current;
           const isWin = prev.direction === 'CALL' ? finalPrice > prev.entryPrice : finalPrice < prev.entryPrice;
-          const resultRes: 'GANADA G0' | 'GANADA G1' | 'PERDIDA' = isWin ? 'GANADA G0' : Math.random() > 0.3 ? 'GANADA G1' : 'PERDIDA';
+          const resultRes: 'GANADA G0' | 'GANADA G1' | 'PERDIDA' = isWin ? 'GANADA G0' : 'PERDIDA';
 
           if (resultRes.includes('GANADA') && soundEnabled) {
             soundManager.playSuccessChime();
             confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+          } else if (resultRes === 'PERDIDA') {
+            setG1PendingOrder({ pair: prev.pair, direction: prev.direction, timeframe: prev.timeframe });
+            if (g1TimeoutRef.current) clearTimeout(g1TimeoutRef.current);
+            g1TimeoutRef.current = setTimeout(() => {
+              setG1PendingOrder(null);
+            }, 10000);
           }
 
           const newRecord: HistoryRecord = {
@@ -391,9 +427,9 @@ export default function App() {
         <SignalRing
           score={scannedScore}
           pillars={scannedPillars.length > 0 ? scannedPillars : [
-            { id: 1, name: '1. Alineación Medias (EMA 9/21/50)', description: '', met: false, detail: '' },
-            { id: 2, name: '2. Estructura Bollinger (20,2)', description: '', met: false, detail: '' },
-            { id: 3, name: '3. Momentum (RSI 7)', description: '', met: false, detail: '' },
+            { id: 1, name: '1. Impulso EMA 9', description: '', met: false, detail: '' },
+            { id: 2, name: '2. Agotamiento Bollinger (20,2)', description: '', met: false, detail: '' },
+            { id: 3, name: '3. Fuerza RSI 5/7', description: '', met: false, detail: '' },
             { id: 4, name: '4. Acción del Precio', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
@@ -411,6 +447,8 @@ export default function App() {
           isScanning={isScanning}
           isRadarActive={isRadarActive}
           radarCountdown={radarCountdown}
+          g1PendingOrder={g1PendingOrder}
+          onActivateG1={handleActivateG1}
         />
       </main>
 
