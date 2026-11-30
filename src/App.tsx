@@ -56,7 +56,7 @@ export default function App() {
   const [scannedDirection, setScannedDirection] = useState<'CALL' | 'PUT'>('CALL');
   const [scannedPillars, setScannedPillars] = useState<PillarCondition[]>([]);
 
-  // Multi-Pair Background Radar State (Clean top display without CALL/PUT)
+  // Multi-Pair Background Radar State
   const [radarAsset, setRadarAsset] = useState<ForexPair>('EUR/USD');
   const [radarScoreMap, setRadarScoreMap] = useState<Record<string, number>>({});
   const [assetQueueIndex, setAssetQueueIndex] = useState<number>(0);
@@ -115,7 +115,7 @@ export default function App() {
     }
   }, [history]);
 
-  // Fetch real market data from Twelve Data (timezone=UTC, outputsize=40) coupled with timeframe
+  // Fetch real market data from Twelve Data coupled with timeframe
   const fetchMarketData = useCallback(async (targetPair: ForexPair = selectedPair) => {
     const apiInterval = selectedTimeframe === '1M' || selectedTimeframe === '2M' ? '1min' : '5min';
 
@@ -174,7 +174,7 @@ export default function App() {
     fetchMarketData(selectedPair);
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
-  // MÓDULO 1: Background Multi-Pair Rotating Radar (Clean display without direction)
+  // MÓDULO 1: Background Multi-Pair Rotating Radar
   useEffect(() => {
     if (!apiKey.trim()) return;
 
@@ -241,12 +241,12 @@ export default function App() {
       status: 'ACTIVE',
       remainingSeconds: durationSeconds,
       totalSeconds: durationSeconds,
-      recommendation: `Patrón VIP: ${patternName}`,
+      recommendation: `${patternName} (${scoreVal}%)`,
     };
     setActiveOrder(newOrder);
   };
 
-  // 10-Second Visual Scan Audit (Mandatory 10s countdown before signal emission)
+  // 10-Second Real Audit Countdown (Directional Predictive Engine)
   const handleScanNow = async () => {
     if (newsShieldActive || activeOrder) return;
     setScannedScore(0);
@@ -263,30 +263,30 @@ export default function App() {
       countdown -= 1;
       setRadarCountdown(countdown);
 
+      const liveInd = calculateIndicators(candlesRef.current);
+      const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current, selectedPair);
+
+      setScannedPillars(liveEval.pillars);
+      setScannedScore(liveEval.score);
+      setScannedDirection(liveEval.direction);
+
       if (countdown <= 0) {
         clearInterval(radarInterval);
         setIsRadarActive(false);
 
-        const liveInd = calculateIndicators(candlesRef.current);
-        const liveEval = evaluatePillars(liveInd, candlesRef.current, currentPriceRef.current, selectedPair);
-
-        setScannedPillars(liveEval.pillars);
-        setScannedScore(liveEval.score);
-        setScannedDirection(liveEval.direction);
-
-        if (liveEval.allMet && liveEval.score >= 82) {
+        if (liveEval.score >= 75) {
           triggerOrder(liveEval.direction, liveEval.pillars, liveEval.patternName, liveEval.score);
         } else {
-          setScanStatusMessage('Mercado sin confluencia VIP (<82%). Espera el siguiente impulso.');
+          setScanStatusMessage(`Mercado indeciso (${liveEval.callPoints}% CALL vs ${liveEval.putPoints}% PUT). Cambia al mejor par sugerido en el Radar.`);
           setTimeout(() => {
             setScanStatusMessage(null);
-          }, 5000);
+          }, 6000);
         }
       }
     }, 1000);
   };
 
-  // Active Order Timer & Real-time Live Price Updates (every 2s)
+  // Active Order Timer
   useEffect(() => {
     if (!activeOrder) return;
 
@@ -391,10 +391,10 @@ export default function App() {
         <SignalRing
           score={scannedScore}
           pillars={scannedPillars.length > 0 ? scannedPillars : [
-            { id: 1, name: '1. Estructura EMA 9/21', description: '', met: false, detail: '' },
-            { id: 2, name: '2. Nivel Bollinger / Retroceso', description: '', met: false, detail: '' },
-            { id: 3, name: '3. Fuerza RSI 7', description: '', met: false, detail: '' },
-            { id: 4, name: '4. Patrón Acción de Precio', description: '', met: false, detail: '' },
+            { id: 1, name: '1. Alineación Medias (EMA 9/21/50)', description: '', met: false, detail: '' },
+            { id: 2, name: '2. Estructura Bollinger (20,2)', description: '', met: false, detail: '' },
+            { id: 3, name: '3. Momentum (RSI 7)', description: '', met: false, detail: '' },
+            { id: 4, name: '4. Acción del Precio', description: '', met: false, detail: '' },
           ]}
           direction={scannedDirection}
           activeOrder={activeOrder}

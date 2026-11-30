@@ -45,7 +45,21 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const progressPercent = isRadarActive ? ((10 - radarCountdown) / 10) * 100 : score;
+  
+  // Progressive true pillar reveal during 10s countdown (Rule 1)
+  const progressivePillars = pillars.map((p, idx) => {
+    if (!isRadarActive) return p;
+    const thresholdSec = 8 - idx * 2; // idx 0 at sec 8, idx 1 at sec 6, idx 2 at sec 4, idx 3 at sec 2
+    const isRevealed = radarCountdown <= thresholdSec;
+    return {
+      ...p,
+      met: isRevealed ? p.met : false,
+      name: isRevealed ? p.name : `${idx + 1}. Auditoría en curso...`,
+    };
+  });
+
+  const metCount = progressivePillars.filter((p) => p.met).length;
+  const progressPercent = isRadarActive ? (metCount / 4) * 100 : score;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
   const isJPY = pair.includes('JPY');
@@ -57,15 +71,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const isWinning = activeOrder ? (activeOrder.direction === 'CALL' ? currentPrice > activeOrder.entryPrice : currentPrice < activeOrder.entryPrice) : true;
   const isTie = activeOrder ? Math.abs(currentPrice - activeOrder.entryPrice) < 0.00002 : false;
 
-  // Progressive pillar evaluation during 10s countdown
-  const progressivePillars = pillars.map((p, idx) => {
-    if (!isRadarActive) return p;
-    const thresholdSec = 8 - idx * 2; // idx 0 at sec 8, idx 1 at sec 6, idx 2 at sec 4, idx 3 at sec 2
-    const isMet = radarCountdown <= thresholdSec;
-    return { ...p, met: isMet };
-  });
-
-  const metCount = progressivePillars.filter((p) => p.met).length;
+  const now = new Date();
+  const secondsToClose = 60 - now.getSeconds();
+  const isNowAction = secondsToClose <= 3 || secondsToClose >= 50;
 
   return (
     <div className="w-full lg:w-[420px] flex flex-col gap-4">
@@ -74,9 +82,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">PANEL DE ANÁLISIS QUANT VIP</h3>
+            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider">MOTOR PREDICTIVO DIRECCIONAL</h3>
           </div>
-          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Filtro 82%+</span>
+          <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50">Umbral 75%+</span>
         </div>
 
         {/* Expiration Selector */}
@@ -99,7 +107,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {/* Analizar Entrada Button with 10s Visual Audit Countdown */}
+        {/* Analizar Entrada Button with Real Audit Countdown */}
         <button
           onClick={onScanNow}
           disabled={isScanning || isRadarActive || newsShieldActive}
@@ -110,7 +118,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           }`}
         >
           {isRadarActive ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
-          {isRadarActive ? `🔍 AUDITANDO MERCADO (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA (10s)'}
+          {isRadarActive ? `🔍 AUDITANDO REAL (${radarCountdown}s)...` : isScanning ? 'ANALIZANDO...' : 'ANALIZAR ENTRADA (10s)'}
         </button>
       </div>
 
@@ -157,7 +165,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
                   isTie ? 'bg-amber-500/30 text-amber-300 border-amber-400' : isWinning ? 'bg-emerald-500/30 text-emerald-300 border-emerald-400' : 'bg-rose-500/30 text-rose-300 border-rose-400'
                 }`}>
-                  {isTie ? '⚖️ EN EMPATE (0.0 pips)' : isWinning ? '✅ GANANDO (+X.X pips)' : '❌ EN CONTRA (-X.X pips)'}
+                  {isTie ? '⚖️ EN EMPATE (0.0 pips)' : isWinning ? '✅ GANANDO' : '❌ EN CONTRA'}
                 </span>
               </div>
 
@@ -208,7 +216,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         ) : (
           <>
-            {/* Circular Progress Ring with 10s Countdown */}
+            {/* Circular Progress Ring with True Audit Countdown */}
             <div className="relative flex items-center justify-center my-3">
               <svg className="w-40 h-40 transform -rotate-90">
                 <circle
@@ -223,7 +231,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                   cx="80"
                   cy="80"
                   r={radius}
-                  stroke={isRadarActive ? '#06B6D4' : metCount === 4 ? '#10B981' : '#06B6D4'}
+                  stroke={isRadarActive ? '#06B6D4' : metCount >= 3 ? '#10B981' : '#06B6D4'}
                   strokeWidth="12"
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
@@ -234,18 +242,18 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center font-mono">
                 <span className="text-3xl font-extrabold text-white tracking-tight">{isRadarActive ? `${radarCountdown}s` : `${Math.round(progressPercent)}%`}</span>
-                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isRadarActive ? 'Auditando 10s' : `${metCount} / 4 PILARES`}</span>
+                <span className="text-[10px] text-gray-400 uppercase tracking-widest mt-0.5">{isRadarActive ? 'Auditoría Real' : `${metCount} / 4 PILARES`}</span>
               </div>
             </div>
 
             <div className="w-full mt-2">
               <div className="p-3 rounded-lg bg-[#0B0E14] border border-[#1E222D] text-center font-mono text-xs text-gray-300">
                 {isRadarActive ? (
-                  <span className="text-cyan-400 font-bold animate-pulse">🔍 AUDITANDO MERCADO EN VIVO ({radarCountdown}s)...</span>
+                  <span className="text-cyan-400 font-bold animate-pulse">🔍 AUDITANDO DATOS REALES ({radarCountdown}s)...</span>
                 ) : scanStatusMessage ? (
                   <span className="text-amber-300">{scanStatusMessage}</span>
                 ) : (
-                  <span>En reposo. Pulsa "Analizar Entrada (10s)" para verificar confluencia VIP.</span>
+                  <span>En reposo. Pulsa "Analizar Entrada (10s)" para ejecutar motor predictivo.</span>
                 )}
               </div>
             </div>
@@ -256,7 +264,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       {/* Compact Accordion 4 Dual Pillars */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
         <h4 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>4 Pilares Duales VIP</span>
+          <span>4 Pilares Predictivos</span>
           <span className="text-cyan-400">{metCount}/4 OK</span>
         </h4>
 
@@ -281,7 +289,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                     <span className="font-bold text-gray-200">{pillar.name}</span>
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pillar.met ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-800 text-gray-400'}`}>
-                    {pillar.met ? 'CUMPLIDO' : 'AUDITANDO'}
+                    {pillar.met ? 'CUMPLE' : 'NEUTRO'}
                   </span>
                 </button>
 
