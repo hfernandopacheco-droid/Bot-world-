@@ -331,10 +331,10 @@ export default function App() {
 
     const priceTicker = setInterval(() => {
       setCurrentPrice((prev) => {
-        const delta = (Math.random() - 0.48) * (selectedPair.includes('JPY') ? 0.015 : selectedPair.includes('XAU') ? 0.25 : selectedPair.includes('BTC') ? 3.5 : 0.00008);
+        const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.04 : selectedPair.includes('XAU') ? 0.65 : selectedPair.includes('BTC') ? 12.0 : 0.00035);
         return parseFloat((prev + delta).toFixed(selectedPair.includes('JPY') ? 3 : selectedPair.includes('XAU') || selectedPair.includes('BTC') || selectedPair.includes('ETH') ? 2 : 6));
       });
-    }, 1000);
+    }, 400);
 
     return () => clearInterval(priceTicker);
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
