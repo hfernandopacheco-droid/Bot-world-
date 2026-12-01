@@ -295,3 +295,56 @@ export function runSixStrategyCensus(
     expiryTimeExnova: formatExnovaUTC5(tradeEndTimestamp, false),
   };
 }
+
+export function getBrokerStatus(pair: string, selectedTimezoneOffset = -5) {
+  const isCrypto = pair.includes('BTC') || pair.includes('ETH');
+  if (isCrypto) return { isClosed: false, isWarning: false, openInSecs: 0, closeInSecs: 0, closeTimeString: '' };
+
+  const nowMs = Date.now();
+  const utcMs = nowMs + new Date(nowMs).getTimezoneOffset() * 60000;
+  const brokerDate = new Date(utcMs + selectedTimezoneOffset * 3600000);
+  const day = brokerDate.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
+  const hour = brokerDate.getHours();
+  const minute = brokerDate.getMinutes();
+  const second = brokerDate.getSeconds();
+  const totalSecsToday = hour * 3600 + minute * 60 + second;
+
+  // Weekend check: Closed from Friday 16:00:00 to Sunday 21:00:00 (UTC-5)
+  const isWeekendClosed =
+    day === 6 ||
+    (day === 5 && totalSecsToday >= 16 * 3600) ||
+    (day === 0 && totalSecsToday < 21 * 3600);
+
+  // Daily maintenance pause check: Every day from 16:00:00 to 20:59:59 (UTC-5)
+  const isDailyPause = totalSecsToday >= 16 * 3600 && totalSecsToday < 21 * 3600;
+
+  const isClosed = isWeekendClosed || isDailyPause;
+
+  let openingMs = 0;
+  if (isClosed) {
+    const nextOpenDate = new Date(brokerDate);
+    if (isWeekendClosed && day !== 0) {
+      const daysUntilSun = (0 - day + 7) % 7 || 7;
+      nextOpenDate.setDate(nextOpenDate.getDate() + daysUntilSun);
+    }
+    nextOpenDate.setHours(21, 0, 0, 0);
+    if (brokerDate.getTime() >= nextOpenDate.getTime()) {
+      nextOpenDate.setDate(nextOpenDate.getDate() + 1);
+    }
+    openingMs = nextOpenDate.getTime() - brokerDate.getTime();
+  }
+
+  // Warning check: <= 1 hour before close (15:00 to 15:59 UTC-5)
+  const isWarning = !isClosed && hour === 15;
+  const closeInSecs = isWarning ? (16 * 3600 - totalSecsToday) : 0;
+  const closeTimeString = formatExnovaUTC5(brokerDate.setHours(16, 0, 0, 0), true);
+
+  return {
+    isClosed,
+    isWarning,
+    openInSecs: Math.max(0, Math.floor(openingMs / 1000)),
+    closeInSecs,
+    closeTimeString,
+  };
+}
+

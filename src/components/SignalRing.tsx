@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square, Globe } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, getMasterExnovaSeconds, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, getMasterExnovaSeconds, getBrokerStatus, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
 interface SignalRingProps {
   pair: ForexPair;
+  onSelectPair: (pair: ForexPair) => void;
   timeframe: Timeframe;
   selectedExpiration: string; // Dynamic Exnova expiration string (e.g. '12:05 • 2M')
   onSelectExpiration: (exp: string) => void;
@@ -30,6 +31,7 @@ const tabularStyle: React.CSSProperties = {
 
 export const SignalRing: React.FC<SignalRingProps> = ({
   pair,
+  onSelectPair,
   selectedExpiration,
   onSelectExpiration,
   currentPrice,
@@ -85,41 +87,45 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const [activeRemainingSecs, setActiveRemainingSecs] = useState<number>(0);
   const [activeExpiryMinutes, setActiveExpiryMinutes] = useState<number>(2);
 
-  // 200ms Real-Time Master Clock Sync
-  const [nowUtc5, setNowUtc5] = useState<number>(Date.now());
+  // Unified 100ms Master Clock Sync (UTC-5 default)
+  const [selectedTimezoneOffset] = useState<number>(-5);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
   useEffect(() => {
-    const timer = setInterval(() => setNowUtc5(Date.now()), 200);
+    const timer = setInterval(() => setNowMs(Date.now()), 100);
     return () => clearInterval(timer);
   }, []);
 
-  const exnovaTimeStr = formatExnovaUTC5(nowUtc5, true);
-  const nextCandleOpenTimestamp = Math.ceil(nowUtc5 / 60000) * 60000;
-  const secondsToCloseVela = getMasterExnovaSeconds(-5);
+  const utcMs = nowMs + new Date(nowMs).getTimezoneOffset() * 60000;
+  const brokerDate = new Date(utcMs + selectedTimezoneOffset * 3600000);
+  const currentSec = brokerDate.getSeconds();
+  const secondsToCandleClose = currentSec === 0 ? 60 : 60 - currentSec;
+  const exnovaTimeStr = formatExnovaUTC5(brokerDate.getTime(), true);
+  const nextCandleOpenTimestamp = Math.ceil(brokerDate.getTime() / 60000) * 60000;
+
+  const brokerStatus = getBrokerStatus(pair, selectedTimezoneOffset);
 
   // Dynamic Exnova Expiration Slots Generator
   const generateExnovaExpirationSlots = () => {
     const slots = [];
-    const baseTime = new Date(nowUtc5);
-    const currentSecs = baseTime.getSeconds() + baseTime.getMilliseconds() / 1000;
-    // If less than 30s to minute close, shift 1M start to next minute
+    const baseTime = brokerDate.getTime();
+    const currentSecs = brokerDate.getSeconds() + brokerDate.getMilliseconds() / 1000;
     const minuteOffset = currentSecs > 30 ? 2 : 1;
 
-    // 1. Next 5 minutes (1M to 5M)
     for (let i = 0; i < 5; i++) {
       const targetMins = minuteOffset + i;
-      const targetDate = new Date(nowUtc5 + targetMins * 60000);
+      const targetDate = new Date(baseTime + targetMins * 60000);
       const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(targetDate);
       const label = `${targetMins}M`;
       const secsToExpiry = (targetMins * 60) - Math.floor(currentSecs);
       slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: targetMins, secsToExpiry: Math.max(0, secsToExpiry) });
     }
 
-    // 2. Institutional slots (15M, 30M, 45M)
     [15, 30, 45].forEach((instMins) => {
-      const currentMinute = baseTime.getMinutes();
+      const currentMinute = brokerDate.getMinutes();
       const nextTargetMin = Math.ceil((currentMinute + 1) / instMins) * instMins;
       const diffMins = nextTargetMin - currentMinute + (nextTargetMin <= currentMinute ? instMins : 0);
-      const targetDate = new Date(nowUtc5 + diffMins * 60000);
+      const targetDate = new Date(baseTime + diffMins * 60000);
       const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(targetDate);
       const label = `${instMins}M`;
       const secsToExpiry = (diffMins * 60) - Math.floor(currentSecs);
@@ -131,7 +137,6 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const expirationSlots = generateExnovaExpirationSlots();
 
-  // Ensure default selection if not set
   useEffect(() => {
     if (!selectedExpiration && expirationSlots.length > 0) {
       onSelectExpiration(expirationSlots[0].key);
@@ -144,19 +149,18 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   // State Machine Tick & Transitions
   useEffect(() => {
     if (enginePhase === 'SCANNING') {
-      if (nowUtc5 >= targetOpenTimestamp) {
+      if (brokerDate.getTime() >= targetOpenTimestamp) {
         executeCensusEvaluation();
       }
     } else if (enginePhase === 'ACTIVE_TRADE') {
-      const remSecs = Math.max(0, Math.ceil((tradeEndTimestamp - nowUtc5) / 1000));
+      const remSecs = Math.max(0, Math.ceil((tradeEndTimestamp - brokerDate.getTime()) / 1000));
       setActiveRemainingSecs(remSecs);
 
       if (soundEnabled && remSecs <= 10 && remSecs > 0) {
         soundManager.playCountdownTick();
       }
 
-      if (nowUtc5 >= tradeEndTimestamp) {
-        // Resolve trade with real closing price evaluation
+      if (brokerDate.getTime() >= tradeEndTimestamp) {
         const isWin = tradeDirection === 'CALL' ? currentPrice > tradeEntryPrice : currentPrice < tradeEntryPrice;
         const resultRes: 'GANADA G0' | 'PERDIDA' = isWin ? 'GANADA G0' : 'PERDIDA';
 
@@ -183,9 +187,8 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         setEnginePhase('TRADE_RESULT');
       }
     }
-  }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, nowUtc5, currentPrice, tradeDirection, tradeEntryPrice, pair, activeExpiryMinutes, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
+  }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, brokerDate.getTime(), currentPrice, tradeDirection, tradeEntryPrice, pair, activeExpiryMinutes, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
 
-  // Fetch candles with Binance fallback for crypto and smart cache/fallback for Forex
   const fetchCandlesForAudit = async (): Promise<{ c1: Candle[]; c5: Candle[] }> => {
     const isCrypto = pair === 'BTC/USD' || pair === 'ETH/USD';
     if (isCrypto) {
@@ -257,8 +260,8 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   };
 
   const handleStartAnalysis = async () => {
-    if (newsShieldActive || lockedSignalRef.current || enginePhase !== 'IDLE') return;
-    const nextCandle = Math.ceil(Date.now() / 60000) * 60000;
+    if (newsShieldActive || lockedSignalRef.current || enginePhase !== 'IDLE' || brokerStatus.isClosed) return;
+    const nextCandle = Math.ceil(brokerDate.getTime() / 60000) * 60000;
     setTargetOpenTimestamp(nextCandle);
     setActiveExpiryMinutes(expiryMinutes);
     setEnginePhase('SCANNING');
@@ -306,134 +309,143 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   return (
     <div className="w-full lg:w-[440px] flex flex-col gap-4 select-none">
-      {/* Panel Superior: Exnova Master Clock & Dynamic Expiration */}
-      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] text-cyan-400 bg-cyan-950/40 px-2.5 py-1 rounded border border-cyan-800/50 font-bold">🟢 Exnova Sync (UTC-5)</span>
-          <span className="text-[10px] text-emerald-400 font-bold">🟢 Script Conectado</span>
+      {/* Preventive Close Warning Banner (<= 1 hour before close) */}
+      {brokerStatus.isWarning && (
+        <div className="bg-amber-500/20 border border-amber-500/50 rounded-xl p-3 text-amber-300 text-xs font-mono flex items-center justify-between animate-pulse">
+          <span>⏳ Cierre de sesión Exnova en {formatDigitalClock(brokerStatus.closeInSecs)}</span>
+          <span className="text-[10px] text-amber-400">({brokerStatus.closeTimeString})</span>
         </div>
+      )}
 
-        {/* Master Clock Badge */}
-        <div className="bg-[#0B0E14] border border-cyan-500/40 rounded-lg p-2.5 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5 text-cyan-300 font-bold" style={tabularStyle}>
-            <Clock className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
-            <span>🕒 EXNOVA (UTC-5): {exnovaTimeStr}</span>
+      {!brokerStatus.isClosed && (
+        <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] text-cyan-400 bg-cyan-950/40 px-2.5 py-1 rounded border border-cyan-800/50 font-bold">🟢 Exnova Sync (UTC-5)</span>
+            <span className="text-[10px] text-emerald-400 font-bold">🟢 Script Conectado</span>
           </div>
-          <span className="text-emerald-400 font-bold" style={tabularStyle}>Vela cierra: {formatDigitalClock(secondsToCloseVela)}</span>
-        </div>
 
-        {/* Dynamic Exnova Expiration Selector */}
-        <div>
-          <label className="block text-[10px] uppercase text-gray-400 mb-1.5 font-mono">La operación se cerrará a las (Exnova UTC-5)</label>
-          <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
-            {expirationSlots.map((slot) => {
-              const isSelected = selectedExpiration === slot.key;
-              return (
-                <button
-                  key={slot.key}
-                  onClick={() => onSelectExpiration(slot.key)}
-                  disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
-                  className={`p-2.5 text-xs font-mono font-bold rounded-lg border transition flex items-center justify-between ${
-                    isSelected
-                      ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg'
-                      : 'bg-[#0B0E14] border-[#1E222D] text-gray-300 hover:text-white'
-                  }`}
-                  style={tabularStyle}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-amber-300">{slot.timeLabel}</span>
-                    <span className="text-[10px] bg-black/40 px-1.5 py-0.5 rounded text-cyan-300">({slot.label})</span>
-                  </div>
-                  <span className="text-[10px] text-gray-400">00:{String(slot.secsToExpiry % 60).padStart(2, '0')}s</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* G1 Recovery Button if available */}
-        {g1PendingOrder && enginePhase === 'IDLE' && !lockedSignalRef.current && (
-          <div className="w-full p-3 rounded-xl bg-amber-500/20 border border-amber-500 text-amber-200 flex flex-col gap-2 animate-bounce">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span>⚠️ OPERACIÓN ANTERIOR PERDIDA</span>
-              <span>G1 LISTO</span>
+          {/* Master Clock Badge */}
+          <div className="bg-[#0B0E14] border border-cyan-500/40 rounded-lg p-2.5 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-1.5 text-cyan-300 font-bold" style={tabularStyle}>
+              <Clock className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
+              <span>🕒 EXNOVA (UTC-5): {exnovaTimeStr}</span>
             </div>
-            <button
-              onClick={onActivateG1}
-              className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs rounded-lg uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              🔄 ACTIVAR G1 (RECUPERACIÓN 1 PASO)
-            </button>
-          </div>
-        )}
-
-        {/* Strategies Panel ABOVE the Analyze button */}
-        <div className="bg-[#0B0E14] border border-[#1E222D] rounded-xl p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#1E222D]">
-            <span className="text-xs font-bold text-white uppercase tracking-wider">6 Estrategias Cuánticas</span>
-            <button
-              onClick={toggleAllStrategies}
-              disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
-              className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
-            >
-              {allStrategiesEnabled ? <CheckSquare className="w-4 h-4 text-cyan-400" /> : <Square className="w-4 h-4 text-gray-500" />}
-              <span>⊞ Usar todas las estrategias</span>
-            </button>
+            <span className="text-emerald-400 font-bold" style={tabularStyle}>Vela cierra: {formatDigitalClock(secondsToCandleClose)}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { id: 'quantum' as StrategyId, name: 'Quantum', sub: 'Tendencia e impulso' },
-              { id: 'cipher' as StrategyId, name: 'Cipher', sub: 'RSI + Estocástico' },
-              { id: 'nexus' as StrategyId, name: 'Nexus', sub: 'Bollinger 20,2' },
-              { id: 'helix' as StrategyId, name: 'Helix', sub: 'ADX 14 + Volumen' },
-              { id: 'specter' as StrategyId, name: 'Specter', sub: 'EMA 9/21' },
-              { id: 'zenith' as StrategyId, name: 'Zenith', sub: 'Envolvente / Pin Bar' },
-            ].map((strat) => {
-              const isEnabled = enabledMap[strat.id];
-              return (
-                <button
-                  key={strat.id}
-                  onClick={() => toggleStrategy(strat.id)}
-                  disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
-                  className={`p-2.5 rounded-lg border text-left flex items-start justify-between transition ${
-                    isEnabled
-                      ? 'bg-cyan-950/40 border-cyan-500/50 text-white'
-                      : 'bg-[#131722] border-[#1E222D] text-gray-500'
-                  }`}
-                >
-                  <div className="flex flex-col">
-                    <span className="text-xs font-bold">{strat.name}</span>
-                    <span className="text-[9px] text-gray-400">{strat.sub}</span>
-                  </div>
-                  {isEnabled ? <CheckSquare className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /> : <Square className="w-3.5 h-3.5 text-gray-600 shrink-0 mt-0.5" />}
-                </button>
-              );
-            })}
+          {/* Dynamic Exnova Expiration Selector */}
+          <div>
+            <label className="block text-[10px] uppercase text-gray-400 mb-1.5 font-mono">La operación se cerrará a las (Exnova UTC-5)</label>
+            <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
+              {expirationSlots.map((slot) => {
+                const isSelected = selectedExpiration === slot.key;
+                return (
+                  <button
+                    key={slot.key}
+                    onClick={() => onSelectExpiration(slot.key)}
+                    disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
+                    className={`p-2.5 text-xs font-mono font-bold rounded-lg border transition flex items-center justify-between ${
+                      isSelected
+                        ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg'
+                        : 'bg-[#0B0E14] border-[#1E222D] text-gray-300 hover:text-white'
+                    }`}
+                    style={tabularStyle}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-amber-300">{slot.timeLabel}</span>
+                      <span className="text-[10px] bg-black/40 px-1.5 py-0.5 rounded text-cyan-300">({slot.label})</span>
+                    </div>
+                    <span className="text-[10px] text-gray-400">00:{String(slot.secsToExpiry % 60).padStart(2, '0')}s</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        {/* Dynamic Main Button */}
-        <button
-          onClick={handleStartAnalysis}
-          disabled={lockedSignalRef.current || enginePhase !== 'IDLE' || newsShieldActive}
-          className={`w-full py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
-            newsShieldActive
-              ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
+          {/* G1 Recovery Button if available */}
+          {g1PendingOrder && enginePhase === 'IDLE' && !lockedSignalRef.current && (
+            <div className="w-full p-3 rounded-xl bg-amber-500/20 border border-amber-500 text-amber-200 flex flex-col gap-2 animate-bounce">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>⚠️ OPERACIÓN ANTERIOR PERDIDA</span>
+                <span>G1 LISTO</span>
+              </div>
+              <button
+                onClick={onActivateG1}
+                className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs rounded-lg uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                🔄 ACTIVAR G1 (RECUPERACIÓN 1 PASO)
+              </button>
+            </div>
+          )}
+
+          {/* Strategies Panel ABOVE the Analyze button */}
+          <div className="bg-[#0B0E14] border border-[#1E222D] rounded-xl p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between pb-2 border-b border-[#1E222D]">
+              <span className="text-xs font-bold text-white uppercase tracking-wider">6 Estrategias Cuánticas</span>
+              <button
+                onClick={toggleAllStrategies}
+                disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
+                className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
+              >
+                {allStrategiesEnabled ? <CheckSquare className="w-4 h-4 text-cyan-400" /> : <Square className="w-4 h-4 text-gray-500" />}
+                <span>⊞ Usar todas las estrategias</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'quantum' as StrategyId, name: 'Quantum', sub: 'Tendencia e impulso' },
+                { id: 'cipher' as StrategyId, name: 'Cipher', sub: 'RSI + Estocástico' },
+                { id: 'nexus' as StrategyId, name: 'Nexus', sub: 'Bollinger 20,2' },
+                { id: 'helix' as StrategyId, name: 'Helix', sub: 'ADX 14 + Volumen' },
+                { id: 'specter' as StrategyId, name: 'Specter', sub: 'EMA 9/21' },
+                { id: 'zenith' as StrategyId, name: 'Zenith', sub: 'Envolvente / Pin Bar' },
+              ].map((strat) => {
+                const isEnabled = enabledMap[strat.id];
+                return (
+                  <button
+                    key={strat.id}
+                    onClick={() => toggleStrategy(strat.id)}
+                    disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
+                    className={`p-2.5 rounded-lg border text-left flex items-start justify-between transition ${
+                      isEnabled
+                        ? 'bg-cyan-950/40 border-cyan-500/50 text-white'
+                        : 'bg-[#131722] border-[#1E222D] text-gray-500'
+                    }`}
+                  >
+                    <div className="flex flex-col">
+                      <span className="text-xs font-bold">{strat.name}</span>
+                      <span className="text-[9px] text-gray-400">{strat.sub}</span>
+                    </div>
+                    {isEnabled ? <CheckSquare className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /> : <Square className="w-3.5 h-3.5 text-gray-600 shrink-0 mt-0.5" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Dynamic Main Button */}
+          <button
+            onClick={handleStartAnalysis}
+            disabled={lockedSignalRef.current || enginePhase !== 'IDLE' || newsShieldActive || brokerStatus.isClosed}
+            className={`w-full py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
+              newsShieldActive
+                ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                : lockedSignalRef.current
+                ? 'bg-emerald-900 text-emerald-300 cursor-default'
+                : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60 cursor-pointer'
+            }`}
+            style={tabularStyle}
+          >
+            <Play className="w-4 h-4 fill-current" />
+            {enginePhase === 'SCANNING'
+              ? `ESCANEANDO VELA • 00:00:${String(secondsToCandleClose).padStart(2, '0')}`
               : lockedSignalRef.current
-              ? 'bg-emerald-900 text-emerald-300 cursor-default'
-              : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60 cursor-pointer'
-          }`}
-          style={tabularStyle}
-        >
-          <Play className="w-4 h-4 fill-current" />
-          {enginePhase === 'SCANNING'
-            ? `ESCANEANDO VELA • 00:00:${String(secondsToCloseVela).padStart(2, '0')}`
-            : lockedSignalRef.current
-            ? `🟢 SEÑAL ACTIVA (${pair})`
-            : `▶ ANALIZAR ${pair} • ${currentSelectedSlot.label} (Cierre ${currentSelectedSlot.timeLabel})`}
-        </button>
-      </div>
+              ? `🟢 SEÑAL ACTIVA (${pair})`
+              : `▶ ANALIZAR ${pair} • ${currentSelectedSlot.label} (Cierre ${currentSelectedSlot.timeLabel})`}
+          </button>
+        </div>
+      )}
 
       {/* Main Execution Card */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
@@ -461,7 +473,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         </div>
 
-        {newsShieldActive && (
+        {newsShieldActive && !brokerStatus.isClosed && (
           <div className="w-full mb-4 rounded-lg bg-amber-500/10 border border-amber-500/40 p-3 flex items-center gap-2.5 text-amber-400 text-xs">
             <ShieldAlert className="w-5 h-5 shrink-0" />
             <div>
@@ -471,145 +483,171 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* State 0: IDLE */}
-        {enginePhase === 'IDLE' && (
-          <div className="w-full flex flex-col items-center py-6 gap-4 text-center">
-            <div className="w-16 h-16 rounded-full bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-lg animate-pulse">
-              <Zap className="w-8 h-8" />
+        {/* Closed Market State */}
+        {brokerStatus.isClosed && enginePhase === 'IDLE' && !lockedSignalRef.current ? (
+          <div className="w-full flex flex-col items-center py-8 gap-5 text-center">
+            <div className="w-16 h-16 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shadow-xl animate-pulse">
+              <Clock className="w-8 h-8" />
             </div>
-            <div className="flex flex-col gap-1">
-              <h4 className="text-sm font-bold text-white">LISTO PARA ESCANEO CUÁNTICO</h4>
-              <p className="text-[11px] text-gray-400 max-w-[300px]">
-                Configura tus estrategias arriba y pulsa <strong className="text-cyan-300">ANALIZAR</strong> para sincronizar con el cierre exacto de la vela en Exnova.
+            <div className="flex flex-col gap-2">
+              <h4 className="text-sm font-bold text-white uppercase tracking-wide">🕒 La sesión de trading está cerrada</h4>
+              <p className="text-xs font-mono text-cyan-300 font-bold" style={tabularStyle}>
+                Abre en {formatDigitalClock(brokerStatus.openInSecs)}
+              </p>
+              <p className="text-[11px] text-gray-400 max-w-[280px] mt-1">
+                El mercado de Forex Real se encuentra en pausa o fin de semana institucional Exnova.
               </p>
             </div>
+            <button
+              onClick={() => onSelectPair('BTC/USD')}
+              className="w-full py-3 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition shadow-lg cursor-pointer"
+            >
+              ⚡ Cambiar a Cripto 24/7 (BTC/USD)
+            </button>
           </div>
-        )}
-
-        {/* State 1: SCANNING (Preparation Card visible from second 1) */}
-        {enginePhase === 'SCANNING' && (
-          <div className="w-full flex flex-col gap-4">
-            <div className="p-4 rounded-xl bg-[#0B0E14] border border-cyan-500/50 flex flex-col items-center gap-2 text-center shadow-lg">
-              <span className="text-[10px] text-cyan-400 uppercase tracking-widest font-bold">⏳ ESCANEANDO MERCADO Y ESTRATEGIAS EN VIVO...</span>
-              <div className="text-4xl font-black text-cyan-300 tracking-wider" style={tabularStyle}>
-                {formatDigitalClock(secondsToCloseVela)}
-              </div>
-              <span className="text-[10px] text-gray-400">Preparando orden para Exnova ({currentSelectedSlot.label} - Cierre {currentSelectedSlot.timeLabel})</span>
-            </div>
-
-            <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
-              <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                <span className="text-gray-400">DIRECCIÓN:</span>
-                <strong className="text-cyan-300 text-sm font-extrabold animate-pulse">
-                  ⏳ ANALIZANDO CONFLUENCIA...
-                </strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">PROBABILIDAD REAL:</span>
-                <strong className="text-cyan-300 animate-pulse" style={tabularStyle}>CALCULANDO...</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">HORA ENTRADA (UTC-5):</span>
-                <strong className="text-white" style={tabularStyle}>{formatExnovaUTC5(nextCandleOpenTimestamp, true)}</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
-                <strong className="text-amber-300" style={tabularStyle}>{currentSelectedSlot.timeLabel} ({currentSelectedSlot.label})</strong>
-              </div>
-              <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                <span className="text-gray-400">PRECIO ENTRADA:</span>
-                <strong className="text-gray-300">Esperando cierre de vela...</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">PRECIO ACTUAL:</span>
-                <strong className="text-white" style={tabularStyle}>{currentPrice.toFixed(decimals)}</strong>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* State 2: ACTIVE_TRADE */}
-        {enginePhase === 'ACTIVE_TRADE' && auditResult && (
-          <div className="w-full flex flex-col gap-4">
-            <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 text-center shadow-2xl transition-colors duration-300 ${
-              isWinning ? 'bg-[#064E3B]/95 border-[#10B981] text-emerald-100 shadow-emerald-950/60' : 'bg-[#7F1D1D]/95 border-[#EF4444] text-rose-100 shadow-rose-950/60'
-            }`}>
-              <span className="text-[10px] uppercase tracking-widest font-bold">⚡ OPERACIÓN ACTIVA EN CURSO</span>
-              <div className="text-4xl font-black tracking-wider" style={tabularStyle}>
-                {formatDigitalClock(activeRemainingSecs)}
-              </div>
-              <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
-                isWinning ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400' : 'bg-rose-500/30 text-rose-200 border-rose-400'
-              }`} style={tabularStyle}>
-                {isWinning ? '✅ GANANDO' : '⚠️ EN CONTRA'}
-              </span>
-            </div>
-
-            <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
-              <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                <span className="text-gray-400">DIRECCIÓN:</span>
-                <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold animate-pulse' : 'text-rose-400 text-sm font-extrabold animate-pulse'}>
-                  {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">PROBABILIDAD REAL:</span>
-                <strong className="text-cyan-300" style={tabularStyle}>{auditResult.probability}% (ALTA PRECISIÓN)</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">HORA ENTRADA (UTC-5):</span>
-                <strong className="text-white" style={tabularStyle}>{auditResult.entryTimeExnova}</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
-                <strong className="text-amber-300" style={tabularStyle}>{currentSelectedSlot.timeLabel} ({currentSelectedSlot.label})</strong>
-              </div>
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/10">
-                <div>
-                  <span className="text-gray-400 block text-[10px]">PRECIO ENTRADA</span>
-                  <strong className="text-white text-sm" style={tabularStyle}>{tradeEntryPrice.toFixed(decimals)}</strong>
+        ) : (
+          <>
+            {/* State 0: IDLE */}
+            {enginePhase === 'IDLE' && (
+              <div className="w-full flex flex-col items-center py-6 gap-4 text-center">
+                <div className="w-16 h-16 rounded-full bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-lg animate-pulse">
+                  <Zap className="w-8 h-8" />
                 </div>
-                <div>
-                  <span className="text-gray-400 block text-[10px]">PRECIO ACTUAL</span>
-                  <strong className={`text-sm font-bold ${isWinning ? 'text-emerald-300' : 'text-rose-300'}`} style={tabularStyle}>
-                    {currentPrice.toFixed(decimals)}
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Martingale Monitor MG1 */}
-            {mg1Eval && (
-              <div className={`p-3.5 rounded-xl border text-xs animate-pulse flex flex-col gap-1.5 ${
-                mg1Eval.recommended ? 'bg-emerald-950/90 border-emerald-500 text-emerald-200' : 'bg-rose-950/90 border-rose-500 text-rose-200'
-              }`}>
-                <div className="font-bold flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 shrink-0" />
-                  <span>{mg1Eval.message}</span>
+                <div className="flex flex-col gap-1">
+                  <h4 className="text-sm font-bold text-white">LISTO PARA ESCANEO CUÁNTICO</h4>
+                  <p className="text-[11px] text-gray-400 max-w-[300px]">
+                    Configura tus estrategias arriba y pulsa <strong className="text-cyan-300">ANALIZAR</strong> para sincronizar con el cierre exacto de la vela en Exnova.
+                  </p>
                 </div>
               </div>
             )}
-          </div>
-        )}
 
-        {/* State 3: TRADE_RESULT */}
-        {enginePhase === 'TRADE_RESULT' && auditResult && (
-          <div className="w-full flex flex-col items-center gap-3 text-center py-4">
-            <span className="text-xs text-cyan-400 font-bold uppercase tracking-wider">🎯 OPERACIÓN FINALIZADA</span>
-            <div className="text-xl font-black text-white">
-              {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
-            </div>
-            <button
-              onClick={handleCloseSignal}
-              className="mt-2 py-2.5 px-5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs uppercase transition shadow-md cursor-pointer"
-            >
-              ✖ CERRAR SEÑAL / NUEVO ANÁLISIS
-            </button>
-          </div>
+            {/* State 1: SCANNING */}
+            {enginePhase === 'SCANNING' && (
+              <div className="w-full flex flex-col gap-4">
+                <div className="p-4 rounded-xl bg-[#0B0E14] border border-cyan-500/50 flex flex-col items-center gap-2 text-center shadow-lg">
+                  <span className="text-[10px] text-cyan-400 uppercase tracking-widest font-bold">⏳ ESCANEANDO MERCADO Y ESTRATEGIAS EN VIVO...</span>
+                  <div className="text-4xl font-black text-cyan-300 tracking-wider" style={tabularStyle}>
+                    {formatDigitalClock(secondsToCandleClose)}
+                  </div>
+                  <span className="text-[10px] text-gray-400">Preparando orden para Exnova ({currentSelectedSlot.label} - Cierre {currentSelectedSlot.timeLabel})</span>
+                </div>
+
+                <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                    <span className="text-gray-400">DIRECCIÓN:</span>
+                    <strong className="text-cyan-300 text-sm font-extrabold animate-pulse">
+                      ⏳ ANALIZANDO CONFLUENCIA...
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">PROBABILIDAD REAL:</span>
+                    <strong className="text-cyan-300 animate-pulse" style={tabularStyle}>CALCULANDO...</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">HORA ENTRADA (UTC-5):</span>
+                    <strong className="text-white" style={tabularStyle}>{formatExnovaUTC5(nextCandleOpenTimestamp, true)}</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
+                    <strong className="text-amber-300" style={tabularStyle}>{currentSelectedSlot.timeLabel} ({currentSelectedSlot.label})</strong>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                    <span className="text-gray-400">PRECIO ENTRADA:</span>
+                    <strong className="text-gray-300">Esperando cierre de vela...</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">PRECIO ACTUAL:</span>
+                    <strong className="text-white" style={tabularStyle}>{currentPrice.toFixed(decimals)}</strong>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* State 2: ACTIVE_TRADE */}
+            {enginePhase === 'ACTIVE_TRADE' && auditResult && (
+              <div className="w-full flex flex-col gap-4">
+                <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 text-center shadow-2xl transition-colors duration-300 ${
+                  isWinning ? 'bg-[#064E3B]/95 border-[#10B981] text-emerald-100 shadow-emerald-950/60' : 'bg-[#7F1D1D]/95 border-[#EF4444] text-rose-100 shadow-rose-950/60'
+                }`}>
+                  <span className="text-[10px] uppercase tracking-widest font-bold">⚡ OPERACIÓN ACTIVA EN CURSO</span>
+                  <div className="text-4xl font-black tracking-wider" style={tabularStyle}>
+                    {formatDigitalClock(activeRemainingSecs)}
+                  </div>
+                  <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
+                    isWinning ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400' : 'bg-rose-500/30 text-rose-200 border-rose-400'
+                  }`} style={tabularStyle}>
+                    {isWinning ? '✅ GANANDO' : '⚠️ EN CONTRA'}
+                  </span>
+                </div>
+
+                <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                    <span className="text-gray-400">DIRECCIÓN:</span>
+                    <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold animate-pulse' : 'text-rose-400 text-sm font-extrabold animate-pulse'}>
+                      {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">PROBABILIDAD REAL:</span>
+                    <strong className="text-cyan-300" style={tabularStyle}>{auditResult.probability}% (ALTA PRECISIÓN)</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">HORA ENTRADA (UTC-5):</span>
+                    <strong className="text-white" style={tabularStyle}>{auditResult.entryTimeExnova}</strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
+                    <strong className="text-amber-300" style={tabularStyle}>{currentSelectedSlot.timeLabel} ({currentSelectedSlot.label})</strong>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/10">
+                    <div>
+                      <span className="text-gray-400 block text-[10px]">PRECIO ENTRADA</span>
+                      <strong className="text-white text-sm" style={tabularStyle}>{tradeEntryPrice.toFixed(decimals)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-gray-400 block text-[10px]">PRECIO ACTUAL</span>
+                      <strong className={`text-sm font-bold ${isWinning ? 'text-emerald-300' : 'text-rose-300'}`} style={tabularStyle}>
+                        {currentPrice.toFixed(decimals)}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Martingale Monitor MG1 */}
+                {mg1Eval && (
+                  <div className={`p-3.5 rounded-xl border text-xs animate-pulse flex flex-col gap-1.5 ${
+                    mg1Eval.recommended ? 'bg-emerald-950/90 border-emerald-500 text-emerald-200' : 'bg-rose-950/90 border-rose-500 text-rose-200'
+                  }`}>
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 shrink-0" />
+                      <span>{mg1Eval.message}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* State 3: TRADE_RESULT */}
+            {enginePhase === 'TRADE_RESULT' && auditResult && (
+              <div className="w-full flex flex-col items-center gap-3 text-center py-4">
+                <span className="text-xs text-cyan-400 font-bold uppercase tracking-wider">🎯 OPERACIÓN FINALIZADA</span>
+                <div className="text-xl font-black text-white">
+                  {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
+                </div>
+                <button
+                  onClick={handleCloseSignal}
+                  className="mt-2 py-2.5 px-5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs uppercase transition shadow-md cursor-pointer"
+                >
+                  ✖ CERRAR SEÑAL / NUEVO ANÁLISIS
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {auditResult && lockedSignalRef.current && (
+      {auditResult && lockedSignalRef.current && !brokerStatus.isClosed && (
         <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
           <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center justify-between">
             <span>Desglose Técnico Estrategias Activas</span>

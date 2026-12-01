@@ -582,6 +582,7 @@ export default function App() {
         />
         <SignalRing
           pair={selectedPair}
+          onSelectPair={setSelectedPair}
           timeframe={selectedTimeframe}
           selectedExpiration={selectedExpiration}
           onSelectExpiration={setSelectedExpiration}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ForexPair, Timeframe, SignalOrder } from '../types';
 import { Wifi, Clock, ChevronDown } from 'lucide-react';
+import { getMasterExnovaSeconds } from '../utils/quantEngine';
 
 interface ChartPanelProps {
   candles: any[];
@@ -23,15 +24,11 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ pair, timeframe, activeO
   // Candle close timer synchronized with Master Exnova Clock
   useEffect(() => {
     const timer = setInterval(() => {
-      const now = new Date();
-      const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-      const exnovaDate = new Date(utcMs + (-5) * 3600000);
-      const sec = exnovaDate.getSeconds();
-      const safeRem = sec === 0 ? 60 : 60 - sec;
+      const safeRem = getMasterExnovaSeconds(-5);
       const formatted = `00:${safeRem < 10 ? '0' : ''}${safeRem}s`;
       setCandleTimer(formatted);
       setIsClosingSoon(safeRem <= 5);
-    }, 200);
+    }, 100);
     return () => clearInterval(timer);
   }, []);
 
