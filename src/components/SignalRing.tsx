@@ -648,25 +648,55 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       </div>
 
       {auditResult && lockedSignalRef.current && !brokerStatus.isClosed && (
-        <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
-          <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center justify-between">
-            <span>Desglose Técnico Estrategias Activas</span>
-            <span className="text-cyan-400" style={tabularStyle}>{auditResult.strategies.filter(s => s.enabled).length} Activas</span>
-          </h4>
-
-          <div className="space-y-2">
-            {auditResult.strategies
-              .filter((strat) => strat.enabled)
-              .map((strat) => (
-                <div key={strat.id} className="rounded-lg border border-[#1E222D] bg-[#0B0E14] p-3 flex flex-col gap-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-cyan-300">{strat.name} <span className="text-[10px] text-gray-400 font-normal">({strat.subtitle})</span></span>
-                    <span className="text-[10px] font-bold text-emerald-400" style={tabularStyle}>Score: {strat.scoreContribution} pts</span>
+        <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-5">
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center justify-between">
+              <span>6 Estrategias Cuánticas (60%)</span>
+              <span className="text-cyan-400" style={tabularStyle}>{auditResult.probability}% Confianza</span>
+            </h4>
+            <div className="space-y-2.5">
+              {auditResult.strategies
+                .filter((strat) => strat.enabled)
+                .map((strat) => (
+                  <div key={strat.id} className="rounded-lg border border-[#1E222D] bg-[#0B0E14] p-3 flex flex-col gap-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-white">{strat.name} <span className="text-[10px] text-gray-400 font-normal">({strat.subtitle})</span></span>
+                      <span className="text-[11px] font-bold text-cyan-300" style={tabularStyle}>{strat.scoreContribution}%</span>
+                    </div>
+                    <div className="w-full bg-[#1E222D] h-1.5 rounded-full overflow-hidden">
+                      <div className="bg-gradient-to-r from-cyan-500 to-blue-500 h-full rounded-full transition-all duration-500" style={{ width: `${strat.scoreContribution}%` }}></div>
+                    </div>
+                    <p className="text-[10px] text-gray-400 font-mono">{strat.technicalReadout}</p>
                   </div>
-                  <p className="text-[11px] text-gray-300 font-mono mt-0.5">{strat.technicalReadout}</p>
+                ))}
+            </div>
+          </div>
+
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3">
+              <span>6 Indicadores Técnicos en Vivo (40%)</span>
+            </h4>
+            <div className="grid grid-cols-2 gap-2">
+              {auditResult.indicators.map((ind, idx) => (
+                <div key={idx} className="bg-[#0B0E14] border border-[#1E222D] p-2.5 rounded-lg flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-gray-200">{ind.name}</span>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${ind.state === 'SUBIDA' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'}`}>
+                      {ind.state}
+                    </span>
+                  </div>
+                  <span className="text-[9px] text-gray-400 font-mono truncate">{ind.detail}</span>
                 </div>
               ))}
+            </div>
           </div>
+
+          {auditResult.reasonSummary && (
+            <div className="bg-cyan-950/30 border border-cyan-800/40 rounded-lg p-3 text-[11px] text-cyan-200 font-mono">
+              <strong className="text-cyan-400 block mb-0.5">🧠 Qué generó este resultado:</strong>
+              {auditResult.reasonSummary}
+            </div>
+          )}
         </div>
       )}
     </div>
