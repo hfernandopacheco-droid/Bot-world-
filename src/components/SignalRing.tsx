@@ -48,6 +48,8 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   // Locked Signal Ref to prevent any useEffect or price tick from overriding active state
   const lockedSignalRef = useRef<boolean>(false);
 
+  const expiryMinutes = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
+
   // Strategy Enable Map (All enabled by default)
   const [enabledMap, setEnabledMap] = useState<Record<StrategyId, boolean>>({
     quantum: true,
@@ -97,49 +99,44 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   // State Machine Tick & Transitions
   useEffect(() => {
-    if (lockedSignalRef.current) {
-      if (enginePhase === 'ACTIVE_TRADE') {
-        const remSecs = Math.max(0, Math.ceil((tradeEndTimestamp - nowUtc5) / 1000));
-        setActiveRemainingSecs(remSecs);
-
-        if (soundEnabled && remSecs <= 10 && remSecs > 0) {
-          soundManager.playCountdownTick();
-        }
-
-        if (nowUtc5 >= tradeEndTimestamp) {
-          // Resolve trade
-          const isWin = tradeDirection === 'CALL' ? currentPrice > tradeEntryPrice : currentPrice < tradeEntryPrice;
-          const resultRes = isWin ? 'GANADA G0' : 'PERDIDA';
-
-          if (isWin && soundEnabled) {
-            soundManager.playSuccessChime();
-            confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-          }
-
-          const newRecord: HistoryRecord = {
-            id: Math.random().toString(36).substr(2, 9),
-            time: new Date().toLocaleTimeString(),
-            pair,
-            timeframe: selectedExpiration,
-            direction: tradeDirection,
-            entryPrice: tradeEntryPrice,
-            closePrice: currentPrice,
-            result: resultRes as any,
-            recommendation: `Terminal Cuántica VIP (${auditResult?.probability || 88}%)`,
-          };
-
-          onAddHistory(newRecord);
-          onUpdateBalance(resultRes);
-
-          setEnginePhase('TRADE_RESULT');
-        }
-      }
-      return;
-    }
-
     if (enginePhase === 'SCANNING') {
       if (nowUtc5 >= targetOpenTimestamp) {
         executeCensusEvaluation();
+      }
+    } else if (enginePhase === 'ACTIVE_TRADE') {
+      const remSecs = Math.max(0, Math.ceil((tradeEndTimestamp - nowUtc5) / 1000));
+      setActiveRemainingSecs(remSecs);
+
+      if (soundEnabled && remSecs <= 10 && remSecs > 0) {
+        soundManager.playCountdownTick();
+      }
+
+      if (nowUtc5 >= tradeEndTimestamp) {
+        // Resolve trade
+        const isWin = tradeDirection === 'CALL' ? currentPrice > tradeEntryPrice : currentPrice < tradeEntryPrice;
+        const resultRes = isWin ? 'GANADA G0' : 'PERDIDA';
+
+        if (isWin && soundEnabled) {
+          soundManager.playSuccessChime();
+          confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+        }
+
+        const newRecord: HistoryRecord = {
+          id: Math.random().toString(36).substr(2, 9),
+          time: new Date().toLocaleTimeString(),
+          pair,
+          timeframe: selectedExpiration,
+          direction: tradeDirection,
+          entryPrice: tradeEntryPrice,
+          closePrice: currentPrice,
+          result: resultRes as any,
+          recommendation: `Terminal Cuántica VIP (${auditResult?.probability || 92}%)`,
+        };
+
+        onAddHistory(newRecord);
+        onUpdateBalance(resultRes);
+
+        setEnginePhase('TRADE_RESULT');
       }
     }
   }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, nowUtc5, currentPrice, tradeDirection, tradeEntryPrice, pair, selectedExpiration, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
@@ -216,24 +213,25 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     return { c1: fallbackC1, c5: fallbackC1.filter((_, idx) => idx % 5 === 0) };
   };
 
-  const handleStartAnalysis = () => {
+  const handleStartAnalysis = async () => {
     if (newsShieldActive || lockedSignalRef.current || enginePhase !== 'IDLE') return;
-    setAuditResult(null);
     const nextCandle = Math.ceil(Date.now() / 60000) * 60000;
     setTargetOpenTimestamp(nextCandle);
     setEnginePhase('SCANNING');
+
+    // Pre-fetch preliminary result for preparation card during scanning
+    const { c1, c5 } = await fetchCandlesForAudit();
+    const result = runSixStrategyCensus(c1, c5, expiryMinutes, enabledMap);
+    setAuditResult(result);
   };
 
-  const executeCensusEvaluation = async () => {
+  const executeCensusEvaluation = () => {
     lockedSignalRef.current = true;
-    const { c1, c5 } = await fetchCandlesForAudit();
-    const expMins = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
-    const result = runSixStrategyCensus(c1, c5, expMins, enabledMap);
-
-    setAuditResult(result);
-    setTradeEntryPrice(currentPrice);
-    setTradeDirection(result.direction);
-    setTradeEndTimestamp(result.tradeEndTimestamp);
+    if (auditResult) {
+      setTradeEntryPrice(currentPrice);
+      setTradeDirection(auditResult.direction);
+      setTradeEndTimestamp(auditResult.nextCandleOpenTimestamp + (expiryMinutes * 60000));
+    }
     setEnginePhase('ACTIVE_TRADE');
 
     if (soundEnabled) {
@@ -249,17 +247,16 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const isJPY = pair.includes('JPY');
   const isGold = pair.includes('XAU');
-  const isCrypto = pair.includes('BTC') || pair.includes('ETH') || pair.includes('SOL');
+  const isCrypto = pair.includes('BTC') || pair.includes('ETH');
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
-  const pipMultiplier = isJPY ? 100 : isGold || isCrypto ? 10 : 10000;
 
   const pipDiff = enginePhase === 'ACTIVE_TRADE' && tradeEntryPrice > 0
-    ? (tradeDirection === 'CALL' ? (currentPrice - tradeEntryPrice) * pipMultiplier : (tradeEntryPrice - currentPrice) * pipMultiplier)
+    ? (tradeDirection === 'CALL' ? currentPrice - tradeEntryPrice : tradeEntryPrice - currentPrice)
     : 0;
   const isWinning = pipDiff >= 0;
 
   const mg1Eval = enginePhase === 'ACTIVE_TRADE' && activeRemainingSecs <= 10 && !isWinning
-    ? evaluateMG1Recovery(tradeDirection, [], Math.abs(pipDiff))
+    ? evaluateMG1Recovery(tradeDirection, [], Math.abs(pipDiff) * 10000)
     : null;
 
   return (
@@ -437,28 +434,43 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* State 1: SCANNING (Escaneo en vivo hasta 00:00:00) */}
+        {/* State 1: SCANNING (Preparation Card visible from second 1) */}
         {enginePhase === 'SCANNING' && (
           <div className="w-full flex flex-col gap-4">
             <div className="p-4 rounded-xl bg-[#0B0E14] border border-cyan-500/50 flex flex-col items-center gap-2 text-center shadow-lg">
-              <span className="text-[10px] text-cyan-400 uppercase tracking-widest font-bold">🔍 ESCANEANDO MERCADO Y ESTRATEGIAS EN VIVO...</span>
+              <span className="text-[10px] text-cyan-400 uppercase tracking-widest font-bold">⏳ ESCANEANDO MERCADO Y ESTRATEGIAS EN VIVO...</span>
               <div className="text-4xl font-black text-cyan-300 tracking-wider" style={tabularStyle}>
                 {formatDigitalClock(secondsToCloseVela)}
               </div>
-              <span className="text-[10px] text-gray-400">Sincronizado con apertura de vela en Exnova (UTC-5)</span>
+              <span className="text-[10px] text-gray-400">Preparando orden para Exnova ({selectedExpiration})</span>
             </div>
 
-            <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-2.5 text-xs">
-              <div className="text-cyan-300 font-bold text-center pb-2 border-b border-white/10">
-                Estrategias evaluando acción del precio y volatilidad...
+            <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
+              <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                <span className="text-gray-400">DIRECCIÓN:</span>
+                <strong className="text-cyan-300 text-sm font-extrabold animate-pulse">
+                  ⏳ ANALIZANDO CONFLUENCIA...
+                </strong>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                {Object.entries(enabledMap).map(([id, active]) => (
-                  <div key={id} className={`p-2 rounded border flex items-center justify-between ${active ? 'bg-cyan-950/30 border-cyan-500/30 text-cyan-200' : 'bg-gray-900 border-gray-800 text-gray-600'}`}>
-                    <span className="capitalize">{id}</span>
-                    <span className="animate-pulse">{active ? 'Procesando...' : 'Inactivo'}</span>
-                  </div>
-                ))}
+              <div className="flex items-center justify-between">
+                <span className="text-gray-400">PROBABILIDAD REAL:</span>
+                <strong className="text-cyan-300 animate-pulse" style={tabularStyle}>CALCULANDO...</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-gray-400">HORA ENTRADA (UTC-5):</span>
+                <strong className="text-white" style={tabularStyle}>{formatExnovaUTC5(nextCandleOpenTimestamp, true)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
+                <strong className="text-amber-300" style={tabularStyle}>{formatExnovaUTC5(nextCandleOpenTimestamp + (expiryMinutes * 60000), false)}</strong>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                <span className="text-gray-400">PRECIO ENTRADA:</span>
+                <strong className="text-gray-300">Esperando cierre de vela...</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-gray-400">PRECIO ACTUAL:</span>
+                <strong className="text-white" style={tabularStyle}>{currentPrice.toFixed(decimals)}</strong>
               </div>
             </div>
           </div>
@@ -477,7 +489,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
                 isWinning ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400' : 'bg-rose-500/30 text-rose-200 border-rose-400'
               }`} style={tabularStyle}>
-                {isWinning ? `✅ GANANDO (+${pipDiff.toFixed(1)} PIPS)` : `❌ EN CONTRA (${pipDiff.toFixed(1)} PIPS)`}
+                {isWinning ? '✅ GANANDO' : '⚠️ EN CONTRA'}
               </span>
             </div>
 

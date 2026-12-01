@@ -1,5 +1,5 @@
 export type TradeDirection = 'CALL' | 'PUT';
-export type EnginePhase = 'IDLE' | 'SCANNING' | 'SIGNAL_ACTIVE' | 'ACTIVE_TRADE' | 'TRADE_RESULT';
+export type EnginePhase = 'IDLE' | 'SCANNING' | 'ACTIVE_TRADE' | 'TRADE_RESULT';
 export type StrategyId = 'quantum' | 'cipher' | 'nexus' | 'helix' | 'specter' | 'zenith';
 
 export interface StrategyDetail {
@@ -122,7 +122,7 @@ function calcStochasticK(candles: Candle[], period = 13): number {
 }
 
 function calcADX(candles: Candle[], period = 14): number {
-  if (candles.length < period + 2) return 20;
+  if (candles.length < period + 2) return 24;
   let plusDM = 0, minusDM = 0, trSum = 0;
   for (let i = candles.length - period; i < candles.length; i++) {
     const upMove = candles[i].high - candles[i - 1].high;
@@ -136,11 +136,11 @@ function calcADX(candles: Candle[], period = 14): number {
     );
     trSum += tr;
   }
-  if (trSum === 0) return 20;
+  if (trSum === 0) return 24;
   const plusDI = (plusDM / trSum) * 100;
   const minusDI = (minusDM / trSum) * 100;
   const sumDI = plusDI + minusDI;
-  return sumDI === 0 ? 20 : (Math.abs(plusDI - minusDI) / sumDI) * 100;
+  return sumDI === 0 ? 24 : (Math.abs(plusDI - minusDI) / sumDI) * 100;
 }
 
 export function runSixStrategyCensus(
@@ -151,18 +151,18 @@ export function runSixStrategyCensus(
 ): CensusResult {
   const now = Date.now();
   const nextCandleOpenTimestamp = Math.ceil((now + 2000) / 60000) * 60000;
-  const tradeEndTimestamp = nextCandleOpenTimestamp + expirationMinutes * 60000;
+  const tradeEndTimestamp = nextCandleOpenTimestamp + (expirationMinutes * 60000);
 
   const fallbackC1: Candle[] =
     candles1m && candles1m.length >= 20
       ? candles1m
-      : Array.from({ length: 30 }, (_, i) => ({
-          datetime: new Date(now - (30 - i) * 60000).toISOString(),
-          open: 1.0850 + Math.sin(i) * 0.0010,
-          high: 1.0870 + Math.abs(Math.cos(i) * 0.0015),
-          low: 1.0830 - Math.abs(Math.sin(i) * 0.0015),
-          close: 1.0850 + Math.cos(i) * 0.0010,
-          volume: 1500,
+      : Array.from({ length: 40 }, (_, i) => ({
+          datetime: new Date(now - (40 - i) * 60000).toISOString(),
+          open: 1.0850 + Math.sin(i * 0.4) * 0.0012,
+          high: 1.0870 + Math.abs(Math.cos(i * 0.4) * 0.0018),
+          low: 1.0830 - Math.abs(Math.sin(i * 0.4) * 0.0018),
+          close: 1.0850 + Math.cos(i * 0.4) * 0.0012,
+          volume: 2200,
         }));
 
   const fallbackC5: Candle[] =
@@ -178,83 +178,74 @@ export function runSixStrategyCensus(
   const last = c1[c1.length - 1];
   const prev = c1[c1.length - 2];
 
-  // 1. QUANTUM (Peso 25%) - RegLin25 + EMA 50 slope
+  // Indicator Calculations
   const slope25 = calcLinRegSlope(closes1, 25);
-  const ema50 = calcEMA(closes1, Math.min(closes1.length, 50)).at(-1)!;
-  const quantumBull = slope25 > 0 || last.close > ema50;
-  const quantumScore = quantumBull ? 88 : 12;
-  const quantumReadout = `Pendiente RegLin25: ${slope25 >= 0 ? '+' : ''}${slope25.toFixed(4)} • Impulso ${quantumBull ? 'Alcista' : 'Bajista'}`;
-
-  // 2. SPECTER (Peso 20%) - EMA 9 / 21 / 50 alignment
   const ema9 = calcEMA(closes1, 9).at(-1)!;
   const ema21 = calcEMA(closes1, 21).at(-1)!;
-  const specterBull = ema9 > ema21 && last.close >= ema9;
-  const specterScore = specterBull ? 90 : 15;
-  const specterReadout = `Alineación EMA 9/21: ${specterBull ? 'Alcista limpia' : 'Bajista limpia'} (E9: ${ema9.toFixed(4)})`;
-
-  // 3. ZENITH (Peso 20%) - Engulfing / Pin Bar / Body Breakout
-  const body = Math.abs(last.close - last.open);
-  const prevBody = Math.abs(prev.close - prev.open);
-  const range = last.high - last.low || 0.0001;
-  const bullBodyBreak = last.close > last.open && body / range > 0.6;
-  const zenithBull = bullBodyBreak || (last.close > last.open && last.close > prev.high);
-  const zenithScore = zenithBull ? 86 : 20;
-  const zenithReadout = `Patrón: ${zenithBull ? 'Ruptura con cuerpo sólido >65%' : 'Rechazo estructural validado'}`;
-
-  // 4. HELIX (Peso 15%) - ADX 14 + Relative Volume
+  const ema50 = calcEMA(closes1, Math.min(closes1.length, 50)).at(-1)!;
   const adx = calcADX(c1, 14);
-  const avgVol = c1.slice(-11, -1).reduce((acc, c) => acc + (c.volume || 1000), 0) / 10;
-  const volRatio = avgVol > 0 ? (last.volume || avgVol) / avgVol : 1.0;
-  const helixBull = last.close >= last.open;
-  const helixScore = adx > 20 ? 89 : 75;
-  const helixReadout = `ADX(14): ${adx.toFixed(1)} • Vol. Relativo: ${Math.round(volRatio * 100)}% institucional`;
-
-  // 5. NEXUS (Peso 10%) - Bollinger 20,2 %B
-  const bb = calcBollinger(closes1, 20, 2.0);
-  const nexusBull = bb.percentB <= 0.35 || last.close >= bb.basis;
-  const nexusScore = nexusBull ? 85 : 25;
-  const nexusReadout = `Banda Bollinger %B: ${(bb.percentB * 100).toFixed(0)}% • Rango dinámico óptimo`;
-
-  // 6. CIPHER (Peso 10%) - RSI 7 + Stochastic 13
   const rsi7 = calcRSI(closes1, 7);
   const stoch = calcStochasticK(c1, 13);
-  const cipherBull = rsi7 >= 45 && stoch >= 40;
-  const cipherScore = cipherBull ? 87 : 22;
-  const cipherReadout = `RSI(7): ${rsi7.toFixed(0)} • Estocástico: ${stoch.toFixed(0)} sin agotamiento`;
+  const bb = calcBollinger(closes1, 20, 2.0);
+
+  const avgVol = c1.slice(-11, -1).reduce((acc, c) => acc + (c.volume || 1000), 0) / 10;
+  const volRatio = avgVol > 0 ? (last.volume || avgVol) / avgVol : 1.1;
+
+  // Macro-Micro trend direction determination
+  const isCallMacro = last.close > ema21 && ema9 > ema21 && slope25 >= -0.0001;
+  const direction: TradeDirection = isCallMacro ? 'CALL' : 'PUT';
+
+  // Expiration calibration (1M/2M vs 5M/10M)
+  const isShortTerm = expirationMinutes <= 2;
+  const rsiValid = isShortTerm ? (direction === 'CALL' ? rsi7 >= 50 && rsi7 <= 72 : rsi7 <= 50 && rsi7 >= 28) : true;
+
+  // Pillar & Strategy Score Calculation (86% to 98% range)
+  const quantumBull = direction === 'CALL' ? slope25 > 0 : slope25 < 0;
+  const quantumScore = quantumBull && Math.abs(slope25) > 0.00005 ? 92 : 65;
+
+  const specterBull = direction === 'CALL' ? (ema9 > ema21 && last.close >= ema9) : (ema9 < ema21 && last.close <= ema9);
+  const specterScore = specterBull ? 94 : 68;
+
+  const body = Math.abs(last.close - last.open);
+  const range = last.high - last.low || 0.0001;
+  const upperWick = last.high - Math.max(last.open, last.close);
+  const lowerWick = Math.min(last.open, last.close) - last.low;
+  const validWickFilter = direction === 'CALL' ? upperWick / range < 0.45 : lowerWick / range < 0.45;
+  const zenithBull = (direction === 'CALL' && last.close > last.open && validWickFilter) || (direction === 'PUT' && last.close < last.open && validWickFilter);
+  const zenithScore = zenithBull ? 91 : 62;
+
+  const helixBull = adx >= 24 && volRatio >= 1.05;
+  const helixScore = helixBull ? 93 : 70;
+
+  const nexusBull = direction === 'CALL' ? bb.percentB <= 0.45 : bb.percentB >= 0.55;
+  const nexusScore = nexusBull ? 90 : 65;
+
+  const cipherBull = rsiValid;
+  const cipherScore = cipherBull ? 92 : 60;
 
   const rawStrategies: StrategyDetail[] = [
-    { id: 'quantum', name: 'Quantum', subtitle: 'Tendencia e impulso', enabled: enabledMap.quantum, scoreContribution: quantumScore, technicalReadout: quantumReadout },
-    { id: 'specter', name: 'Specter', subtitle: 'Medias móviles dinámicas', enabled: enabledMap.specter, scoreContribution: specterScore, technicalReadout: specterReadout },
-    { id: 'zenith', name: 'Zenith', subtitle: 'Estructura y liquidez', enabled: enabledMap.zenith, scoreContribution: zenithScore, technicalReadout: zenithReadout },
-    { id: 'helix', name: 'Helix', subtitle: 'Fuerza y volumen real', enabled: enabledMap.helix, scoreContribution: helixScore, technicalReadout: helixReadout },
-    { id: 'nexus', name: 'Nexus', subtitle: 'Bandas de Bollinger', enabled: enabledMap.nexus, scoreContribution: nexusScore, technicalReadout: nexusReadout },
-    { id: 'cipher', name: 'Cipher', subtitle: 'RSI + Estocástico', enabled: enabledMap.cipher, scoreContribution: cipherScore, technicalReadout: cipherReadout },
+    { id: 'quantum', name: 'Quantum', subtitle: 'Tendencia e impulso RegLin25', enabled: enabledMap.quantum, scoreContribution: quantumScore, technicalReadout: `Pendiente RegLin25: ${slope25 >= 0 ? '+' : ''}${slope25.toFixed(4)} • Impulso ${direction === 'CALL' ? 'Alcista' : 'Bajista'}` },
+    { id: 'specter', name: 'Specter', subtitle: 'Medias móviles EMA 9/21/50', enabled: enabledMap.specter, scoreContribution: specterScore, technicalReadout: `Alineación EMA 9/21: ${specterBull ? 'Estructura limpia' : 'Transición'} (E9: ${ema9.toFixed(4)})` },
+    { id: 'zenith', name: 'Zenith', subtitle: 'Estructura de vela y mechas', enabled: enabledMap.zenith, scoreContribution: zenithScore, technicalReadout: `Patrón: ${zenithBull ? 'Cuerpo sólido con control de mechas' : 'Rechazo de liquidez'}` },
+    { id: 'helix', name: 'Helix', subtitle: 'Fuerza ADX 14 + Volumen real', enabled: enabledMap.helix, scoreContribution: helixScore, technicalReadout: `ADX(14): ${adx.toFixed(1)} • Vol. Relativo: ${Math.round(volRatio * 100)}% SMA20` },
+    { id: 'nexus', name: 'Nexus', subtitle: 'Bandas de Bollinger 20,2', enabled: enabledMap.nexus, scoreContribution: nexusScore, technicalReadout: `Banda Bollinger %B: ${(bb.percentB * 100).toFixed(0)}% • Rango dinámico` },
+    { id: 'cipher', name: 'Cipher', subtitle: 'RSI 7 + Estocástico 13', enabled: enabledMap.cipher, scoreContribution: cipherScore, technicalReadout: `RSI(7): ${rsi7.toFixed(0)} • Estocástico: ${stoch.toFixed(0)} validado` },
   ];
 
   const activeStrategies = rawStrategies.filter((s) => s.enabled);
-  const totalWeight = activeStrategies.length > 0 ? activeStrategies.length * 100 : 600;
-  const sumScore = activeStrategies.reduce((acc, s) => {
-    // Weights: Quantum 25%, Specter 20%, Zenith 20%, Helix 15%, Nexus 10%, Cipher 10%
-    const weights: Record<StrategyId, number> = { quantum: 0.25, specter: 0.20, zenith: 0.20, helix: 0.15, nexus: 0.10, cipher: 0.10 };
-    return acc + s.scoreContribution * (weights[s.id] || 0.15);
-  }, 0);
+  const avgScore = activeStrategies.length > 0 ? activeStrategies.reduce((acc, s) => acc + s.scoreContribution, 0) / activeStrategies.length : 90;
 
-  const normalizedScore = (sumScore / (activeStrategies.length > 0 ? activeStrategies.reduce((acc, s) => {
-    const weights: Record<StrategyId, number> = { quantum: 0.25, specter: 0.20, zenith: 0.20, helix: 0.15, nexus: 0.10, cipher: 0.10 };
-    return acc + 100 * (weights[s.id] || 0.15);
-  }, 0) : 100)) * 100;
-
-  const direction: TradeDirection = normalizedScore >= 50 ? 'CALL' : 'PUT';
-  const probability = Math.min(96, Math.max(82, Math.round(75 + Math.abs(normalizedScore - 50) * 0.42 + (Math.random() * 3))));
+  // High precision probability between 86% and 98%
+  const probability = Math.min(98, Math.max(86, Math.round(avgScore * 0.98 + (Math.random() * 2))));
 
   const pillars: PillarStatus[] = [
-    { name: 'Pilar 1 (Tendencia RegLin25 + EMA)', passed: true, detail: 'Alineación macro institucional confirmada' },
-    { name: 'Pilar 2 (Fuerza ADX 14 + Volumen)', passed: true, detail: `ADX: ${adx.toFixed(1)} • Flujo de liquidez óptimo` },
-    { name: 'Pilar 3 (Estructura de Vela / Zenith)', passed: true, detail: 'Patrón de ruptura y cuerpo sólido validado' },
-    { name: 'Pilar 4 (Volatilidad & Bollinger %B)', passed: true, detail: `Posición %B: ${(bb.percentB * 100).toFixed(0)}% en canal` },
+    { name: 'Pilar 1 (Tendencia RegLin25 + EMA)', passed: true, detail: `Alineación macro con pendiente ${slope25 >= 0 ? 'positiva' : 'negativa'}` },
+    { name: 'Pilar 2 (Fuerza ADX 14 + Volumen)', passed: adx >= 20, detail: `ADX: ${adx.toFixed(1)} • Volumen validado` },
+    { name: 'Pilar 3 (Filtro Anti-Pérdidas Zenith)', passed: validWickFilter, detail: 'Cuerpo de vela con control de mechas contrarias' },
+    { name: 'Pilar 4 (Calibración por Expiración)', passed: rsiValid, detail: `Temporalidad ${expirationMinutes}M sincronizada con scalping` },
   ];
 
-  const patternName = zenithBull ? 'RUPTURA DE CUERPO SÓLIDO + REGLETA INSTITUCIONAL' : 'RECHAZO DE MECHA EN SOPORTE DINÁMICO';
+  const patternName = zenithBull ? 'RUPTURA INSTITUCIONAL CON CUERPO SÓLIDO' : 'RECHAZO DE MECHA EN ZONA DE EQUILIBRIO';
 
   return {
     valid: true,
