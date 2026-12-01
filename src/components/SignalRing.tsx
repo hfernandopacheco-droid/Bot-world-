@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square, Globe } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, getMasterExnovaSeconds, getBrokerStatus, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, formatBrokerTime, getMasterExnovaSeconds, getBrokerStatus, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
@@ -100,7 +100,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const brokerDate = new Date(utcMs + selectedTimezoneOffset * 3600000);
   const currentSec = brokerDate.getSeconds();
   const secondsToCandleClose = currentSec === 0 ? 60 : 60 - currentSec;
-  const exnovaTimeStr = formatExnovaUTC5(brokerDate.getTime(), true);
+  const exnovaTimeStr = formatBrokerTime(brokerDate.getTime(), selectedTimezoneOffset, true);
   const nextCandleOpenTimestamp = Math.ceil(brokerDate.getTime() / 60000) * 60000;
 
   const brokerStatus = getBrokerStatus(pair, selectedTimezoneOffset);
@@ -115,7 +115,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     for (let i = 0; i < 5; i++) {
       const targetMins = minuteOffset + i;
       const targetDate = new Date(baseTime + targetMins * 60000);
-      const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(targetDate);
+      const timeLabel = formatBrokerTime(targetDate.getTime(), selectedTimezoneOffset, false);
       const label = `${targetMins}M`;
       const secsToExpiry = (targetMins * 60) - Math.floor(currentSecs);
       slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: targetMins, secsToExpiry: Math.max(0, secsToExpiry) });
@@ -126,7 +126,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       const nextTargetMin = Math.ceil((currentMinute + 1) / instMins) * instMins;
       const diffMins = nextTargetMin - currentMinute + (nextTargetMin <= currentMinute ? instMins : 0);
       const targetDate = new Date(baseTime + diffMins * 60000);
-      const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(targetDate);
+      const timeLabel = formatBrokerTime(targetDate.getTime(), selectedTimezoneOffset, false);
       const label = `${instMins}M`;
       const secsToExpiry = (diffMins * 60) - Math.floor(currentSecs);
       slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: diffMins, secsToExpiry: Math.max(0, secsToExpiry) });
@@ -296,13 +296,13 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
 
-  const pipDiff = enginePhase === 'ACTIVE_TRADE' && tradeEntryPrice > 0
-    ? (tradeDirection === 'CALL' ? currentPrice - tradeEntryPrice : tradeEntryPrice - currentPrice)
-    : 0;
-  const isWinning = pipDiff >= 0;
+  const isWinning = enginePhase === 'ACTIVE_TRADE' && tradeEntryPrice > 0
+    ? (tradeDirection === 'CALL' ? currentPrice > tradeEntryPrice : currentPrice < tradeEntryPrice)
+    : false;
+  const isDoji = enginePhase === 'ACTIVE_TRADE' && tradeEntryPrice > 0 && currentPrice === tradeEntryPrice;
 
   const mg1Eval = enginePhase === 'ACTIVE_TRADE' && activeRemainingSecs <= 10
-    ? (isWinning
+    ? (isWinning || isDoji
         ? { recommended: true, message: '🛡️ OPERACIÓN PROTEGIDA — SIN NECESIDAD DE MG' }
         : evaluateMartingaleSetup([], currentPrice, tradeDirection, enabledMap, 0))
     : null;
@@ -568,16 +568,16 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             {enginePhase === 'ACTIVE_TRADE' && auditResult && (
               <div className="w-full flex flex-col gap-4">
                 <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 text-center shadow-2xl transition-colors duration-300 ${
-                  isWinning ? 'bg-[#064E3B]/95 border-[#10B981] text-emerald-100 shadow-emerald-950/60' : 'bg-[#7F1D1D]/95 border-[#EF4444] text-rose-100 shadow-rose-950/60'
+                  isDoji ? 'bg-amber-950/95 border-amber-500 text-amber-100 shadow-amber-950/60' : isWinning ? 'bg-[#064E3B]/95 border-[#10B981] text-emerald-100 shadow-emerald-950/60' : 'bg-[#7F1D1D]/95 border-[#EF4444] text-rose-100 shadow-rose-950/60'
                 }`}>
                   <span className="text-[10px] uppercase tracking-widest font-bold">⚡ OPERACIÓN ACTIVA EN CURSO</span>
                   <div className="text-4xl font-black tracking-wider" style={tabularStyle}>
                     {formatDigitalClock(activeRemainingSecs)}
                   </div>
                   <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
-                    isWinning ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400' : 'bg-rose-500/30 text-rose-200 border-rose-400'
+                    isDoji ? 'bg-amber-500/30 text-amber-200 border-amber-400' : isWinning ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400' : 'bg-rose-500/30 text-rose-200 border-rose-400'
                   }`} style={tabularStyle}>
-                    {isWinning ? '✅ GANANDO' : '⚠️ EN CONTRA'}
+                    {isDoji ? '⚖️ EMPATE (DOJI)' : isWinning ? '✅ GANANDO' : '⚠️ EN CONTRA'}
                   </span>
                 </div>
 

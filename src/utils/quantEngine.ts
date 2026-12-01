@@ -339,7 +339,9 @@ export function runSixStrategyCensus(
   ];
 
   const patternName = isPinBar ? 'PIN BAR DE RECHAZO EN ZONA INSTITUCIONAL' : isEngulfing ? 'ENVOLVENTE DE CONTINUIDAD MACRO' : 'RUPTURA DE RANGO CON VOLUMEN';
-  const reasonSummary = `Confluencia Doble Matriz (${probability}%): ${direction === 'CALL' ? 'Presión alcista' : 'Presión bajista'} respaldada por SuperTrend y ${indSubidaCount}/6 indicadores técnicos.`;
+  const winningIndState = direction === 'CALL' ? 'SUBIDA' : 'BAJADA';
+  const alignedIndicatorsCount = technicalIndicators.filter(i => i.state === winningIndState).length;
+  const reasonSummary = `Confluencia Doble Matriz (${probability}%): Presión ${direction === 'CALL' ? 'alcista' : 'bajista'} respaldada por ${alignedIndicatorsCount}/6 indicadores técnicos.`;
 
   return {
     valid: true,
@@ -353,9 +355,17 @@ export function runSixStrategyCensus(
     reasonSummary,
     nextCandleOpenTimestamp,
     tradeEndTimestamp,
-    entryTimeExnova: formatExnovaUTC5(nextCandleOpenTimestamp, true),
-    expiryTimeExnova: formatExnovaUTC5(tradeEndTimestamp, false),
+    entryTimeExnova: formatBrokerTime(nextCandleOpenTimestamp, -5, true),
+    expiryTimeExnova: formatBrokerTime(tradeEndTimestamp, -5, false),
   };
+}
+
+export function formatBrokerTime(timestampMs: number, offsetHours = -5, includeSeconds = true): string {
+  const d = new Date(timestampMs + offsetHours * 3600000);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  const ss = String(d.getUTCSeconds()).padStart(2, '0');
+  return includeSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
 }
 
 export function getBrokerStatus(pair: string, selectedTimezoneOffset = -5) {

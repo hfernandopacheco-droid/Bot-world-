@@ -51,14 +51,7 @@ export default function App() {
   const [g1PendingOrder, setG1PendingOrder] = useState<{ pair: ForexPair; direction: 'CALL' | 'PUT'; timeframe: Timeframe } | null>(null);
   const g1TimeoutRef = useRef<any>(null);
 
-  const [history, setHistory] = useState<HistoryRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem('exnova_history');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [history, setHistory] = useState<HistoryRecord[]>([]);
 
   const [demoBalanceHistory, setDemoBalanceHistory] = useState<{ time: string; balance: number }[]>([
     { time: '09:00', balance: 10000 },
@@ -334,6 +327,7 @@ export default function App() {
 
     if (isCrypto) {
       const binSymbol = selectedPair === 'BTC/USD' ? 'btcusdt' : 'ethusdt';
+      const upperSymbol = selectedPair === 'BTC/USD' ? 'BTCUSDT' : 'ETHUSDT';
       const ws = new WebSocket(`wss://stream.binance.com:9443/ws/${binSymbol}@trade`);
       ws.onmessage = (event) => {
         try {
@@ -346,9 +340,25 @@ export default function App() {
           // ignore
         }
       };
+
+      const fallbackTimer = setInterval(async () => {
+        if (!isMounted) return;
+        try {
+          const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${upperSymbol}`);
+          const data = await res.json();
+          if (data && data.price) {
+            const p = parseFloat(data.price);
+            if (!isNaN(p) && isMounted) setCurrentPrice(p);
+          }
+        } catch {
+          // ignore
+        }
+      }, 1000);
+
       return () => {
         isMounted = false;
         ws.close();
+        clearInterval(fallbackTimer);
       };
     } else {
       const priceTicker = setInterval(async () => {
