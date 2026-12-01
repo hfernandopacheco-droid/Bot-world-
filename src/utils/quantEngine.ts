@@ -355,17 +355,17 @@ export function runSixStrategyCensus(
     reasonSummary,
     nextCandleOpenTimestamp,
     tradeEndTimestamp,
-    entryTimeExnova: formatBrokerTime(nextCandleOpenTimestamp, -5, true),
-    expiryTimeExnova: formatBrokerTime(tradeEndTimestamp, -5, false),
+    entryTimeExnova: formatExactBrokerTime(nextCandleOpenTimestamp, -5, true),
+    expiryTimeExnova: formatExactBrokerTime(tradeEndTimestamp, -5, false),
   };
 }
 
-export function formatBrokerTime(timestampMs: number, offsetHours = -5, includeSeconds = true): string {
-  const d = new Date(timestampMs + offsetHours * 3600000);
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  const ss = String(d.getUTCSeconds()).padStart(2, '0');
-  return includeSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+export function formatExactBrokerTime(utcMs: number, offsetHours = -5, withSeconds = true): string {
+  const shifted = new Date(utcMs + offsetHours * 3600000);
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  const ss = String(shifted.getUTCSeconds()).padStart(2, '0');
+  return withSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
 }
 
 export function getBrokerStatus(pair: string, selectedTimezoneOffset = -5) {
@@ -409,7 +409,8 @@ export function getBrokerStatus(pair: string, selectedTimezoneOffset = -5) {
   // Warning check: <= 1 hour before close (15:00 to 15:59 UTC-5)
   const isWarning = !isClosed && hour === 15;
   const closeInSecs = isWarning ? (16 * 3600 - totalSecsToday) : 0;
-  const closeTimeString = formatExnovaUTC5(brokerDate.setHours(16, 0, 0, 0), true);
+  const closeTimestamp = new Date(brokerDate).setHours(16, 0, 0, 0);
+  const closeTimeString = formatExactBrokerTime(closeTimestamp, selectedTimezoneOffset, true);
 
   return {
     isClosed,

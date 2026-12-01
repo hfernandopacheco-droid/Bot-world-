@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square, Globe } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, formatBrokerTime, getMasterExnovaSeconds, getBrokerStatus, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, formatExactBrokerTime, getMasterExnovaSeconds, getBrokerStatus, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
@@ -100,7 +100,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const brokerDate = new Date(utcMs + selectedTimezoneOffset * 3600000);
   const currentSec = brokerDate.getSeconds();
   const secondsToCandleClose = currentSec === 0 ? 60 : 60 - currentSec;
-  const exnovaTimeStr = formatBrokerTime(brokerDate.getTime(), selectedTimezoneOffset, true);
+  const exnovaTimeStr = formatExactBrokerTime(brokerDate.getTime(), selectedTimezoneOffset, true);
   const nextCandleOpenTimestamp = Math.ceil(brokerDate.getTime() / 60000) * 60000;
 
   const brokerStatus = getBrokerStatus(pair, selectedTimezoneOffset);
@@ -110,12 +110,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     const slots = [];
     const baseTime = brokerDate.getTime();
     const currentSecs = brokerDate.getSeconds() + brokerDate.getMilliseconds() / 1000;
-    const minuteOffset = currentSecs > 30 ? 2 : 1;
 
     for (let i = 0; i < 5; i++) {
-      const targetMins = minuteOffset + i;
+      const targetMins = i + 1;
       const targetDate = new Date(baseTime + targetMins * 60000);
-      const timeLabel = formatBrokerTime(targetDate.getTime(), selectedTimezoneOffset, false);
+      const timeLabel = formatExactBrokerTime(targetDate.getTime(), selectedTimezoneOffset, false);
       const label = `${targetMins}M`;
       const secsToExpiry = (targetMins * 60) - Math.floor(currentSecs);
       slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: targetMins, secsToExpiry: Math.max(0, secsToExpiry) });
@@ -126,7 +125,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       const nextTargetMin = Math.ceil((currentMinute + 1) / instMins) * instMins;
       const diffMins = nextTargetMin - currentMinute + (nextTargetMin <= currentMinute ? instMins : 0);
       const targetDate = new Date(baseTime + diffMins * 60000);
-      const timeLabel = formatBrokerTime(targetDate.getTime(), selectedTimezoneOffset, false);
+      const timeLabel = formatExactBrokerTime(targetDate.getTime(), selectedTimezoneOffset, false);
       const label = `${instMins}M`;
       const secsToExpiry = (diffMins * 60) - Math.floor(currentSecs);
       slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: diffMins, secsToExpiry: Math.max(0, secsToExpiry) });
