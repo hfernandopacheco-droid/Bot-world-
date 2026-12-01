@@ -15,7 +15,7 @@ const ALL_ASSETS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AU
 export default function App() {
   const [selectedPair, setSelectedPair] = useState<ForexPair>('EUR/USD');
   const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1M');
-  const [selectedExpiration, setSelectedExpiration] = useState<Timeframe>('2M');
+  const [selectedExpiration, setSelectedExpiration] = useState<string>('');
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('exnova_twelve_apikey') || '');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [newsShieldActive, setNewsShieldActive] = useState<boolean>(false);
@@ -387,12 +387,12 @@ export default function App() {
       soundManager.playSignalReady();
     }
 
-    const durationSeconds = selectedExpiration === '1M' ? 60 : selectedExpiration === '2M' ? 120 : selectedExpiration === '5M' ? 300 : 600;
+    const durationSeconds = selectedExpiration.includes('1M') ? 60 : selectedExpiration.includes('2M') ? 120 : selectedExpiration.includes('5M') ? 300 : selectedExpiration.includes('15M') ? 900 : selectedExpiration.includes('30M') ? 1800 : selectedExpiration.includes('45M') ? 2700 : 120;
     const newOrder: SignalOrder = {
       id: Math.random().toString(36).substr(2, 9),
       timestamp: Date.now(),
       pair: selectedPair,
-      timeframe: selectedExpiration,
+      timeframe: '2M' as Timeframe,
       direction: dir,
       entryPrice: currentPriceRef.current,
       status: 'ACTIVE',
@@ -522,10 +522,11 @@ export default function App() {
 
   const isCryptoAsset = selectedPair.includes('BTC') || selectedPair.includes('ETH');
   const nowUtc5 = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+  const utc5Day = nowUtc5.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
   const utc5Hour = nowUtc5.getHours();
-  const utc5Day = nowUtc5.getDay();
-  const isWeekend = utc5Day === 0 || utc5Day === 6;
-  const isForexClosed = !isCryptoAsset && (isWeekend || utc5Hour >= 16 || utc5Hour < 21);
+  // Forex is open Sunday 17:00 UTC-5 to Friday 17:00 UTC-5
+  const isWeekendClosed = utc5Day === 6 || (utc5Day === 0 && utc5Hour < 17) || (utc5Day === 5 && utc5Hour >= 17);
+  const isForexClosed = !isCryptoAsset && isWeekendClosed;
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
@@ -619,7 +620,7 @@ export default function App() {
       <BacktestModal
         isOpen={isBacktestOpen}
         onClose={() => setIsBacktestOpen(false)}
-        backtestDays={backtestDays}
+        history={history}
       />
     </div>
   );

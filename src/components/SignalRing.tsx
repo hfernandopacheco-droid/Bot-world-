@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square } from 'lucide-react';
+import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square, Globe } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
 import { runSixStrategyCensus, CensusResult, evaluateMG1Recovery, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
@@ -8,8 +8,8 @@ import confetti from 'canvas-confetti';
 interface SignalRingProps {
   pair: ForexPair;
   timeframe: Timeframe;
-  selectedExpiration: Timeframe;
-  onSelectExpiration: (tf: Timeframe) => void;
+  selectedExpiration: string; // Dynamic Exnova expiration string (e.g. '12:05 • 2M')
+  onSelectExpiration: (exp: string) => void;
   currentPrice: number;
   apiKey: string;
   soundEnabled: boolean;
@@ -48,8 +48,6 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   // Locked Signal Ref to prevent any useEffect or price tick from overriding active state
   const lockedSignalRef = useRef<boolean>(false);
 
-  const expiryMinutes = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
-
   // Strategy Enable Map (All enabled by default)
   const [enabledMap, setEnabledMap] = useState<Record<StrategyId, boolean>>({
     quantum: true,
@@ -85,6 +83,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const [tradeEndTimestamp, setTradeEndTimestamp] = useState<number>(0);
   const [targetOpenTimestamp, setTargetOpenTimestamp] = useState<number>(0);
   const [activeRemainingSecs, setActiveRemainingSecs] = useState<number>(0);
+  const [activeExpiryMinutes, setActiveExpiryMinutes] = useState<number>(2);
 
   // 200ms Real-Time Master Clock Sync
   const [nowUtc5, setNowUtc5] = useState<number>(Date.now());
@@ -96,6 +95,51 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const exnovaTimeStr = formatExnovaUTC5(nowUtc5, true);
   const nextCandleOpenTimestamp = Math.ceil(nowUtc5 / 60000) * 60000;
   const secondsToCloseVela = Math.max(0, Math.ceil((nextCandleOpenTimestamp - nowUtc5) / 1000));
+
+  // Dynamic Exnova Expiration Slots Generator
+  const generateExnovaExpirationSlots = () => {
+    const slots = [];
+    const baseTime = new Date(nowUtc5);
+    const currentSecs = baseTime.getSeconds() + baseTime.getMilliseconds() / 1000;
+    // If less than 30s to minute close, shift 1M start to next minute
+    const minuteOffset = currentSecs > 30 ? 2 : 1;
+
+    // 1. Next 5 minutes (1M to 5M)
+    for (let i = 0; i < 5; i++) {
+      const targetMins = minuteOffset + i;
+      const targetDate = new Date(nowUtc5 + targetMins * 60000);
+      const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(targetDate);
+      const label = `${targetMins}M`;
+      const secsToExpiry = (targetMins * 60) - Math.floor(currentSecs);
+      slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: targetMins, secsToExpiry: Math.max(0, secsToExpiry) });
+    }
+
+    // 2. Institutional slots (15M, 30M, 45M)
+    [15, 30, 45].forEach((instMins) => {
+      const currentMinute = baseTime.getMinutes();
+      const nextTargetMin = Math.ceil((currentMinute + 1) / instMins) * instMins;
+      const diffMins = nextTargetMin - currentMinute + (nextTargetMin <= currentMinute ? instMins : 0);
+      const targetDate = new Date(nowUtc5 + diffMins * 60000);
+      const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(targetDate);
+      const label = `${instMins}M`;
+      const secsToExpiry = (diffMins * 60) - Math.floor(currentSecs);
+      slots.push({ key: `${timeLabel}-${label}`, timeLabel, label, minutes: diffMins, secsToExpiry: Math.max(0, secsToExpiry) });
+    });
+
+    return slots;
+  };
+
+  const expirationSlots = generateExnovaExpirationSlots();
+
+  // Ensure default selection if not set
+  useEffect(() => {
+    if (!selectedExpiration && expirationSlots.length > 0) {
+      onSelectExpiration(expirationSlots[0].key);
+    }
+  }, [selectedExpiration, expirationSlots, onSelectExpiration]);
+
+  const currentSelectedSlot = expirationSlots.find(s => s.key === selectedExpiration) || expirationSlots[0] || { minutes: 2, timeLabel: '12:00', label: '2M' };
+  const expiryMinutes = currentSelectedSlot.minutes;
 
   // State Machine Tick & Transitions
   useEffect(() => {
@@ -112,9 +156,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       }
 
       if (nowUtc5 >= tradeEndTimestamp) {
-        // Resolve trade
+        // Resolve trade with real closing price evaluation
         const isWin = tradeDirection === 'CALL' ? currentPrice > tradeEntryPrice : currentPrice < tradeEntryPrice;
-        const resultRes = isWin ? 'GANADA G0' : 'PERDIDA';
+        const resultRes: 'GANADA G0' | 'PERDIDA' = isWin ? 'GANADA G0' : 'PERDIDA';
 
         if (isWin && soundEnabled) {
           soundManager.playSuccessChime();
@@ -125,11 +169,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           id: Math.random().toString(36).substr(2, 9),
           time: new Date().toLocaleTimeString(),
           pair,
-          timeframe: selectedExpiration,
+          timeframe: `${activeExpiryMinutes}M` as any,
           direction: tradeDirection,
           entryPrice: tradeEntryPrice,
           closePrice: currentPrice,
-          result: resultRes as any,
+          result: resultRes,
           recommendation: `Terminal Cuántica VIP (${auditResult?.probability || 92}%)`,
         };
 
@@ -139,7 +183,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         setEnginePhase('TRADE_RESULT');
       }
     }
-  }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, nowUtc5, currentPrice, tradeDirection, tradeEntryPrice, pair, selectedExpiration, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
+  }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, nowUtc5, currentPrice, tradeDirection, tradeEntryPrice, pair, activeExpiryMinutes, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
 
   // Fetch candles with Binance fallback for crypto and smart cache/fallback for Forex
   const fetchCandlesForAudit = async (): Promise<{ c1: Candle[]; c5: Candle[] }> => {
@@ -200,7 +244,6 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       }
     }
 
-    // High fidelity synthetic fallback candles derived from current real price
     const baseClose = currentPrice || 1.0850;
     const fallbackC1: Candle[] = Array.from({ length: 40 }, (_, i) => ({
       datetime: new Date(Date.now() - (40 - i) * 60000).toISOString(),
@@ -217,9 +260,9 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     if (newsShieldActive || lockedSignalRef.current || enginePhase !== 'IDLE') return;
     const nextCandle = Math.ceil(Date.now() / 60000) * 60000;
     setTargetOpenTimestamp(nextCandle);
+    setActiveExpiryMinutes(expiryMinutes);
     setEnginePhase('SCANNING');
 
-    // Pre-fetch preliminary result for preparation card during scanning
     const { c1, c5 } = await fetchCandlesForAudit();
     const result = runSixStrategyCensus(c1, c5, expiryMinutes, enabledMap);
     setAuditResult(result);
@@ -230,7 +273,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     if (auditResult) {
       setTradeEntryPrice(currentPrice);
       setTradeDirection(auditResult.direction);
-      setTradeEndTimestamp(auditResult.nextCandleOpenTimestamp + (expiryMinutes * 60000));
+      setTradeEndTimestamp(auditResult.nextCandleOpenTimestamp + (activeExpiryMinutes * 60000));
     }
     setEnginePhase('ACTIVE_TRADE');
 
@@ -261,7 +304,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   return (
     <div className="w-full lg:w-[440px] flex flex-col gap-4 select-none">
-      {/* Panel Superior: Exnova Master Clock & Expiration */}
+      {/* Panel Superior: Exnova Master Clock & Dynamic Expiration */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <span className="text-[10px] text-cyan-400 bg-cyan-950/40 px-2.5 py-1 rounded border border-cyan-800/50 font-bold">🟢 Exnova Sync (UTC-5)</span>
@@ -277,25 +320,32 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           <span className="text-emerald-400 font-bold" style={tabularStyle}>Vela cierra: {formatDigitalClock(secondsToCloseVela)}</span>
         </div>
 
-        {/* Expiration Selector */}
+        {/* Dynamic Exnova Expiration Selector */}
         <div>
-          <label className="block text-[10px] uppercase text-gray-400 mb-1.5">Tiempo de Expiración</label>
-          <div className="grid grid-cols-4 gap-2">
-            {(['1M', '2M', '5M', '10M'] as Timeframe[]).map((tf) => (
-              <button
-                key={tf}
-                onClick={() => onSelectExpiration(tf)}
-                disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
-                className={`py-2 text-xs font-bold rounded-lg border transition ${
-                  selectedExpiration === tf
-                    ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg'
-                    : 'bg-[#0B0E14] border-[#1E222D] text-gray-400 hover:text-white'
-                }`}
-                style={tabularStyle}
-              >
-                {tf === '1M' ? '1 MIN' : tf === '2M' ? '2 MIN' : tf === '5M' ? '5 MIN' : '10 MIN'}
-              </button>
-            ))}
+          <label className="block text-[10px] uppercase text-gray-400 mb-1.5 font-mono">La operación se cerrará a las (Exnova UTC-5)</label>
+          <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
+            {expirationSlots.map((slot) => {
+              const isSelected = selectedExpiration === slot.key;
+              return (
+                <button
+                  key={slot.key}
+                  onClick={() => onSelectExpiration(slot.key)}
+                  disabled={lockedSignalRef.current || enginePhase !== 'IDLE'}
+                  className={`p-2.5 text-xs font-mono font-bold rounded-lg border transition flex items-center justify-between ${
+                    isSelected
+                      ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg'
+                      : 'bg-[#0B0E14] border-[#1E222D] text-gray-300 hover:text-white'
+                  }`}
+                  style={tabularStyle}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-amber-300">{slot.timeLabel}</span>
+                    <span className="text-[10px] bg-black/40 px-1.5 py-0.5 rounded text-cyan-300">({slot.label})</span>
+                  </div>
+                  <span className="text-[10px] text-gray-400">00:{String(slot.secsToExpiry % 60).padStart(2, '0')}s</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -315,7 +365,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* 1. Strategies Panel ABOVE the Analyze button */}
+        {/* Strategies Panel ABOVE the Analyze button */}
         <div className="bg-[#0B0E14] border border-[#1E222D] rounded-xl p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between pb-2 border-b border-[#1E222D]">
             <span className="text-xs font-bold text-white uppercase tracking-wider">6 Estrategias Cuánticas</span>
@@ -379,11 +429,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             ? `ESCANEANDO VELA • 00:00:${String(secondsToCloseVela).padStart(2, '0')}`
             : lockedSignalRef.current
             ? `🟢 SEÑAL ACTIVA (${pair})`
-            : `▶ ANALIZAR ${pair} • ${selectedExpiration}`}
+            : `▶ ANALIZAR ${pair} • ${currentSelectedSlot.label} (Cierre ${currentSelectedSlot.timeLabel})`}
         </button>
       </div>
 
-      {/* Main Execution Card (States: IDLE, SCANNING, ACTIVE_TRADE, TRADE_RESULT) */}
+      {/* Main Execution Card */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
@@ -442,7 +492,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               <div className="text-4xl font-black text-cyan-300 tracking-wider" style={tabularStyle}>
                 {formatDigitalClock(secondsToCloseVela)}
               </div>
-              <span className="text-[10px] text-gray-400">Preparando orden para Exnova ({selectedExpiration})</span>
+              <span className="text-[10px] text-gray-400">Preparando orden para Exnova ({currentSelectedSlot.label} - Cierre {currentSelectedSlot.timeLabel})</span>
             </div>
 
             <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
@@ -462,7 +512,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
-                <strong className="text-amber-300" style={tabularStyle}>{formatExnovaUTC5(nextCandleOpenTimestamp + (expiryMinutes * 60000), false)}</strong>
+                <strong className="text-amber-300" style={tabularStyle}>{currentSelectedSlot.timeLabel} ({currentSelectedSlot.label})</strong>
               </div>
               <div className="flex items-center justify-between pt-2 border-t border-white/10">
                 <span className="text-gray-400">PRECIO ENTRADA:</span>
@@ -510,7 +560,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
-                <strong className="text-amber-300" style={tabularStyle}>{auditResult.expiryTimeExnova}</strong>
+                <strong className="text-amber-300" style={tabularStyle}>{currentSelectedSlot.timeLabel} ({currentSelectedSlot.label})</strong>
               </div>
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/10">
                 <div>
