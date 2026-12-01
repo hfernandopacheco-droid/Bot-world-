@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square, Globe } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runSixStrategyCensus, CensusResult, evaluateMG1Recovery, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
@@ -298,8 +298,10 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     : 0;
   const isWinning = pipDiff >= 0;
 
-  const mg1Eval = enginePhase === 'ACTIVE_TRADE' && activeRemainingSecs <= 10 && !isWinning
-    ? evaluateMG1Recovery(tradeDirection, [], Math.abs(pipDiff) * 10000)
+  const mg1Eval = enginePhase === 'ACTIVE_TRADE' && activeRemainingSecs <= 10
+    ? (isWinning
+        ? { recommended: true, message: '🛡️ OPERACIÓN PROTEGIDA — SIN NECESIDAD DE MG' }
+        : evaluateMartingaleSetup([], currentPrice, tradeDirection, enabledMap, 0))
     : null;
 
   return (

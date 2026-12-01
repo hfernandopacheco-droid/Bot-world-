@@ -58,10 +58,36 @@ export function formatExnovaUTC5(timestamp: number, includeSeconds = true): stri
   }).format(new Date(timestamp));
 }
 
-export function evaluateMG1Recovery(direction: TradeDirection, closes: number[], pipDiff: number) {
+export function evaluateMartingaleSetup(
+  candles: Candle[],
+  livePrice: number,
+  direction: TradeDirection,
+  enabledMap: Record<StrategyId, boolean>,
+  currentMgLevel: number
+) {
+  if (!candles || candles.length < 20) {
+    return { recommended: false, message: '🛑 NO HACER MG — Datos insuficientes en vela actual' };
+  }
+
+  const closes = candles.map(c => c.close);
+  const slope25 = calcLinRegSlope(closes, 25);
+  const adx = calcADX(candles, 14);
+  const rsi = calcRSI(closes, 7);
+
+  const isTrendAligned = direction === 'CALL' ? slope25 >= -0.0001 && rsi >= 40 : slope25 <= 0.0001 && rsi <= 60;
+  const isHealthyAdx = adx >= 22;
+
+  if (isTrendAligned && isHealthyAdx) {
+    const nextLevelName = currentMgLevel === 0 ? 'MG1 (1er Martingala)' : 'MG2 (2do Martingala)';
+    return {
+      recommended: true,
+      message: `⚡ PREPARAR ${nextLevelName} • Entrar en ${direction} al cierre (00:00) • Mecha de rechazo en soporte y tendencia intacta`,
+    };
+  }
+
   return {
-    recommended: pipDiff < 5,
-    message: pipDiff < 5 ? '💡 RECOMENDADO G1: Zona de recuperación óptima' : '⚠️ MERCADO VOLÁTIL • G1 NO RECOMENDADO',
+    recommended: false,
+    message: '🛑 NO HACER MG — Estructura invalidada, aceptar cierre y esperar nueva señal',
   };
 }
 
