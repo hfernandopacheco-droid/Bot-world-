@@ -20,23 +20,20 @@ export const ChartPanel: React.FC<ChartPanelProps> = ({ pair, timeframe, activeO
   const isCrypto = pair.includes('BTC') || pair.includes('ETH');
   const decimals = isJPY ? 3 : isGold || isCrypto ? 2 : 6;
 
-  // Candle close timer (1 minute or 5 minute countdown)
+  // Candle close timer synchronized with Master Exnova Clock
   useEffect(() => {
     const timer = setInterval(() => {
       const now = new Date();
-      const seconds = now.getSeconds();
-      const tfMinutes = timeframe === '5M' || timeframe === '10M' ? 5 : 1;
-      const currentMinute = now.getMinutes();
-      const remainingSeconds = (tfMinutes - (currentMinute % tfMinutes)) * 60 - seconds - 1;
-      const safeRem = Math.max(0, remainingSeconds);
-      const mins = Math.floor(safeRem / 60);
-      const secs = safeRem % 60;
-      const formatted = `${mins > 0 ? `0${mins}:` : '00:'}${secs < 10 ? '0' : ''}${secs}s`;
+      const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+      const exnovaDate = new Date(utcMs + (-5) * 3600000);
+      const sec = exnovaDate.getSeconds();
+      const safeRem = sec === 0 ? 60 : 60 - sec;
+      const formatted = `00:${safeRem < 10 ? '0' : ''}${safeRem}s`;
       setCandleTimer(formatted);
       setIsClosingSoon(safeRem <= 5);
-    }, 1000);
+    }, 200);
     return () => clearInterval(timer);
-  }, [timeframe]);
+  }, []);
 
   // Embed TradingView Advanced Widget with clean configuration (locale "en", hide_legend true)
   useEffect(() => {
