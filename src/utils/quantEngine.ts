@@ -77,25 +77,20 @@ export function evaluateMartingaleSetup(
     return { recommended: false, message: '🛑 NO HACER MG — Datos insuficientes en vela actual' };
   }
 
-  const closes = candles.map(c => c.close);
-  const slope25 = calcLinRegSlope(closes, 25);
-  const adx = calcADX(candles, 14);
-  const rsi = calcRSI(closes, 7);
+  const census = runSixStrategyCensus(candles, candles.filter((_, i) => i % 5 === 0), 2, enabledMap);
+  const isStructureValid = census.probability >= 72 && census.direction === direction;
 
-  const isTrendAligned = direction === 'CALL' ? slope25 >= -0.0001 && rsi >= 40 : slope25 <= 0.0001 && rsi <= 60;
-  const isHealthyAdx = adx >= 22;
-
-  if (isTrendAligned && isHealthyAdx) {
+  if (isStructureValid) {
     const nextLevelName = currentMgLevel === 0 ? 'MG1 (1er Martingala)' : 'MG2 (2do Martingala)';
     return {
       recommended: true,
-      message: `⚡ PREPARAR ${nextLevelName} • Entrar en ${direction} al cierre (00:00) • Mecha de rechazo en soporte y tendencia intacta`,
+      message: `⚡ PREPARAR ${nextLevelName} • Entrar en ${direction} al cierre (00:00)`,
     };
   }
 
   return {
     recommended: false,
-    message: '🛑 NO HACER MG — Estructura invalidada, aceptar cierre y esperar nueva señal',
+    message: '🛑 NO HACER MG — Esperar próxima señal limpia',
   };
 }
 

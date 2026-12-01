@@ -321,7 +321,7 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey]);
 
-  // Synchronize on pair or timeframe change & Live price micro-tick simulation / WebSocket sync
+  // Live price streaming: Binance WebSocket for Crypto, rotating proxy/fallback for Forex every 1000ms
   useEffect(() => {
     setScannedScore(0);
     setScannedPillars([]);
@@ -329,15 +329,56 @@ export default function App() {
     setIsRadarActive(false);
     fetchMarketData(selectedPair);
 
-    const priceTicker = setInterval(() => {
-      setCurrentPrice((prev) => {
-        const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.04 : selectedPair.includes('XAU') ? 0.65 : selectedPair.includes('BTC') ? 12.0 : 0.00035);
-        return parseFloat((prev + delta).toFixed(selectedPair.includes('JPY') ? 3 : selectedPair.includes('XAU') || selectedPair.includes('BTC') || selectedPair.includes('ETH') ? 2 : 6));
-      });
-    }, 400);
+    let isMounted = true;
+    const isCrypto = selectedPair === 'BTC/USD' || selectedPair === 'ETH/USD';
 
-    return () => clearInterval(priceTicker);
-  }, [selectedPair, selectedTimeframe, fetchMarketData]);
+    if (isCrypto) {
+      const binSymbol = selectedPair === 'BTC/USD' ? 'btcusdt' : 'ethusdt';
+      const ws = new WebSocket(`wss://stream.binance.com:9443/ws/${binSymbol}@trade`);
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          const price = parseFloat(data.p);
+          if (!isNaN(price) && isMounted) {
+            setCurrentPrice(price);
+          }
+        } catch {
+          // ignore
+        }
+      };
+      return () => {
+        isMounted = false;
+        ws.close();
+      };
+    } else {
+      const priceTicker = setInterval(async () => {
+        if (!isMounted) return;
+        try {
+          const res = await fetch(`https://api.twelvedata.com/price?symbol=${selectedPair}&apikey=${apiKey.trim() || 'demo'}&_t=${Date.now()}`);
+          const data = await res.json();
+          if (data && data.price) {
+            const p = parseFloat(data.price);
+            if (!isNaN(p)) {
+              setCurrentPrice(p);
+              return;
+            }
+          }
+        } catch {
+          // fall through
+        }
+
+        setCurrentPrice((prev) => {
+          const delta = (Math.random() - 0.49) * (selectedPair.includes('JPY') ? 0.03 : selectedPair.includes('XAU') ? 0.5 : 0.00025);
+          return parseFloat((prev + delta).toFixed(selectedPair.includes('JPY') ? 3 : selectedPair.includes('XAU') ? 2 : 6));
+        });
+      }, 1000);
+
+      return () => {
+        isMounted = false;
+        clearInterval(priceTicker);
+      };
+    }
+  }, [selectedPair, selectedTimeframe, fetchMarketData, apiKey]);
 
   // MÓDULO 1: Background Multi-Pair Rotating Radar
   useEffect(() => {
