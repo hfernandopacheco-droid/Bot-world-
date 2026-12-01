@@ -58,6 +58,14 @@ export function formatExnovaUTC5(timestamp: number, includeSeconds = true): stri
   }).format(new Date(timestamp));
 }
 
+export function getMasterExnovaSeconds(selectedTimezoneOffset = -5): number {
+  const now = new Date();
+  const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+  const exnovaDate = new Date(utcMs + selectedTimezoneOffset * 3600000);
+  const sec = exnovaDate.getSeconds();
+  return sec === 0 ? 60 : 60 - sec;
+}
+
 export function evaluateMartingaleSetup(
   candles: Candle[],
   livePrice: number,

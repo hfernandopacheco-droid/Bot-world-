@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square, Globe } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMartingaleSetup, formatDigitalClock, formatExnovaUTC5, getMasterExnovaSeconds, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
@@ -94,7 +94,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
   const exnovaTimeStr = formatExnovaUTC5(nowUtc5, true);
   const nextCandleOpenTimestamp = Math.ceil(nowUtc5 / 60000) * 60000;
-  const secondsToCloseVela = Math.max(0, Math.ceil((nextCandleOpenTimestamp - nowUtc5) / 1000));
+  const secondsToCloseVela = getMasterExnovaSeconds(-5);
 
   // Dynamic Exnova Expiration Slots Generator
   const generateExnovaExpirationSlots = () => {
