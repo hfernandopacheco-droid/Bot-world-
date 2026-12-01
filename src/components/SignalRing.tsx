@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runInstitutionalQuantAudit, evaluateMG1Recovery, formatDigitalClock, formatExnovaUTC5, QuantAnalysisResult, EnginePhase, Candle, TradeDirection } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMG1Recovery, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
@@ -38,7 +38,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   onSwitchToBestRadarAsset,
 }) => {
   const [enginePhase, setEnginePhase] = useState<EnginePhase>('IDLE');
-  const [auditResult, setAuditResult] = useState<QuantAnalysisResult | null>(null);
+  const [auditResult, setAuditResult] = useState<CensusResult | null>(null);
   const [auditCountdown, setAuditCountdown] = useState<number>(0);
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -112,8 +112,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         onAddHistory(newRecord);
         onUpdateBalance(resultRes);
 
-        setEnginePhase('IDLE');
-        setAuditResult(null);
+        setEnginePhase('TRADE_RESULT');
       }
     }
   }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, currentPrice, tradeDirection, tradeEntryPrice, pair, selectedExpiration, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
@@ -210,11 +209,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         const expMins = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
         const pipMult = pair.includes('JPY') ? 100 : pair.includes('XAU') || pair.includes('BTC') || pair.includes('ETH') ? 10 : 10000;
 
-        const result = runInstitutionalQuantAudit(c1, c5, expMins, pipMult);
+        const enabledMap = { quantum: true, cipher: true, nexus: true, helix: true, specter: true, zenith: true };
+        const result = runSixStrategyCensus(c1, c5, expMins, enabledMap);
         setAuditResult(result);
 
-        // Guaranteed signal emission: always transition to WAITING_CANDLE
-        setTargetOpenTimestamp(result.targetOpenTimestamp);
+        setTargetOpenTimestamp(result.nextCandleOpenTimestamp);
         setTradeEndTimestamp(result.tradeEndTimestamp);
         setTradeDirection(result.direction);
         setEnginePhase('WAITING_CANDLE');
@@ -314,13 +313,27 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             <Zap className="w-4 h-4 text-cyan-400" />
             <h3 className="text-xs font-bold text-white uppercase tracking-wider">🤖 BOT DE SEÑALES CUÁNTICAS VIP</h3>
           </div>
-          <button
-            onClick={() => onToggleSound(!soundEnabled)}
-            className="text-gray-400 hover:text-white transition p-1 rounded-md bg-[#0B0E14] border border-[#1E222D]"
-            title={soundEnabled ? 'Silenciar Alertas' : 'Activar Alertas'}
-          >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-cyan-400" /> : <VolumeX className="w-4 h-4 text-gray-500" />}
-          </button>
+          <div className="flex items-center gap-2">
+            {enginePhase !== 'IDLE' && (
+              <button
+                onClick={() => {
+                  setEnginePhase('IDLE');
+                  setAuditResult(null);
+                  setIsAuditing(false);
+                }}
+                className="text-[10px] text-amber-300 hover:text-white bg-amber-500/20 border border-amber-500/40 px-2.5 py-1 rounded transition cursor-pointer font-bold"
+              >
+                ✖ CERRAR SEÑAL / NUEVO ANÁLISIS
+              </button>
+            )}
+            <button
+              onClick={() => onToggleSound(!soundEnabled)}
+              className="text-gray-400 hover:text-white transition p-1 rounded-md bg-[#0B0E14] border border-[#1E222D]"
+              title={soundEnabled ? 'Silenciar Alertas' : 'Activar Alertas'}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4 text-cyan-400" /> : <VolumeX className="w-4 h-4 text-gray-500" />}
+            </button>
+          </div>
         </div>
 
         {newsShieldActive && (
@@ -479,25 +492,44 @@ export const SignalRing: React.FC<SignalRingProps> = ({
             )}
           </div>
         )}
+
+        {/* State 3: TRADE_RESULT */}
+        {enginePhase === 'TRADE_RESULT' && auditResult && (
+          <div className="w-full flex flex-col items-center gap-3 text-center py-4">
+            <span className="text-xs text-cyan-400 font-bold uppercase tracking-wider">🎯 OPERACIÓN FINALIZADA</span>
+            <div className="text-xl font-black text-white">
+              {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
+            </div>
+            <button
+              onClick={() => {
+                setEnginePhase('IDLE');
+                setAuditResult(null);
+                setIsAuditing(false);
+              }}
+              className="mt-2 py-2.5 px-5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs uppercase transition shadow-md cursor-pointer"
+            >
+              ✖ CERRAR SEÑAL / NUEVO ANÁLISIS
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Institutional Pillars Display (Resolved instantly upon audit) */}
       {auditResult && enginePhase !== 'ACTIVE_TRADE' && (
         <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
           <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center justify-between">
-            <span>Pilares Institucionales 4/4</span>
-            <span className="text-cyan-400">{auditResult.pillars.filter(p => p.passed).length}/4 OK</span>
+            <span>6 Estrategias Cuánticas Activas</span>
+            <span className="text-cyan-400">{auditResult.strategies.filter(s => s.vote !== 'NONE').length}/6 Votos</span>
           </h4>
 
           <div className="space-y-2">
-            {auditResult.pillars.map((pillar) => (
-              <div key={pillar.id} className="rounded-lg border border-[#1E222D] bg-[#0B0E14] p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between text-xs gap-1.5">
+            {auditResult.strategies.map((strat) => (
+              <div key={strat.id} className="rounded-lg border border-[#1E222D] bg-[#0B0E14] p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between text-xs gap-1.5">
                 <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full ${pillar.passed ? 'bg-emerald-400 shadow-lg shadow-emerald-500/50' : 'bg-amber-500'}`}></span>
-                  <span className="font-bold text-gray-200">{pillar.name}</span>
+                  <span className={`w-2 h-2 rounded-full ${strat.vote !== 'NONE' ? 'bg-emerald-400 shadow-lg shadow-emerald-500/50' : 'bg-amber-500'}`}></span>
+                  <span className="font-bold text-gray-200">{strat.name} <span className="text-[10px] text-gray-400">({strat.subtitle})</span></span>
                 </div>
-                <span className={`text-[10px] font-bold px-2.5 py-1 rounded ${pillar.passed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}`}>
-                  {pillar.passed ? '✅ CUMPLIDO' : '⚠️ DÉBIL'} • {pillar.label}
+                <span className={`text-[10px] font-bold px-2.5 py-1 rounded ${strat.vote !== 'NONE' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}`}>
+                  {strat.vote !== 'NONE' ? `✅ VOTO: ${strat.vote}` : '⚠️ NEUTRO'} • {strat.metricReadout}
                 </span>
               </div>
             ))}
