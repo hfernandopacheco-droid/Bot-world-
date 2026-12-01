@@ -322,17 +322,15 @@ export function runSixStrategyCensus(
 
   const totalWeight = active.reduce((acc, s) => acc + s.weight, 0) || 1;
   const direction: TradeDirection =
-    weightedCall > weightedPut && votesCall >= 1
+    weightedCall > weightedPut && votesCall >= 2
       ? 'CALL'
-      : weightedPut > weightedCall && votesPut >= 1
+      : weightedPut > weightedCall && votesPut >= 2
       ? 'PUT'
-      : slope25 >= 0
-      ? 'CALL'
-      : 'PUT';
+      : 'NONE';
 
-  const winningWeight = direction === 'CALL' ? weightedCall : weightedPut;
-  const rawProb = Math.round(76 + (winningWeight / totalWeight) * 19);
-  const probability = Math.min(95, Math.max(76, rawProb));
+  const winningWeight = direction === 'CALL' ? weightedCall : direction === 'PUT' ? weightedPut : 0;
+  const rawProb = Math.round(72 + (winningWeight / totalWeight) * 23);
+  const probability = direction === 'NONE' ? 0 : Math.min(95, rawProb);
 
   const pillars: PillarStatus[] = [
     { name: 'Pilar 1 (Tendencia EMA)', passed: specterVote !== 'NONE', detail: specterVote !== 'NONE' ? 'Confluencia' : 'Neutra' },
@@ -344,7 +342,7 @@ export function runSixStrategyCensus(
   const patternName = zenithVote !== 'NONE' ? 'REBOTE PIN BAR BOLLINGER' : 'ENVOLVENTE INSTITUCIONAL';
 
   return {
-    valid: true,
+    valid: direction !== 'NONE',
     direction,
     probability,
     votesCall,
