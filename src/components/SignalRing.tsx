@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX } from 'lucide-react';
+import { Clock, ShieldAlert, Zap, Play, Volume2, VolumeX, CheckSquare, Square } from 'lucide-react';
 import { ForexPair, Timeframe, HistoryRecord } from '../types';
-import { runSixStrategyCensus, CensusResult, evaluateMG1Recovery, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection } from '../utils/quantEngine';
+import { runSixStrategyCensus, CensusResult, evaluateMG1Recovery, formatDigitalClock, formatExnovaUTC5, EnginePhase, Candle, TradeDirection, StrategyId } from '../utils/quantEngine';
 import { soundManager } from '../utils/audio';
 import confetti from 'canvas-confetti';
 
@@ -22,6 +22,12 @@ interface SignalRingProps {
   onSwitchToBestRadarAsset?: () => void;
 }
 
+const tabularStyle: React.CSSProperties = {
+  fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+  fontVariantNumeric: 'tabular-nums',
+  fontFeatureSettings: '"zero" 0',
+};
+
 export const SignalRing: React.FC<SignalRingProps> = ({
   pair,
   selectedExpiration,
@@ -35,13 +41,38 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   onUpdateBalance,
   g1PendingOrder,
   onActivateG1,
-  onSwitchToBestRadarAsset,
 }) => {
   const [enginePhase, setEnginePhase] = useState<EnginePhase>('IDLE');
   const [auditResult, setAuditResult] = useState<CensusResult | null>(null);
-  const [auditCountdown, setAuditCountdown] = useState<number>(0);
-  const [isAuditing, setIsAuditing] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Strategy Enable Map (All enabled by default)
+  const [enabledMap, setEnabledMap] = useState<Record<StrategyId, boolean>>({
+    quantum: true,
+    cipher: true,
+    nexus: true,
+    helix: true,
+    specter: true,
+    zenith: true,
+  });
+
+  const allStrategiesEnabled = Object.values(enabledMap).every(Boolean);
+
+  const toggleAllStrategies = () => {
+    const nextVal = !allStrategiesEnabled;
+    setEnabledMap({
+      quantum: nextVal,
+      cipher: nextVal,
+      nexus: nextVal,
+      helix: nextVal,
+      specter: nextVal,
+      zenith: nextVal,
+    });
+  };
+
+  const toggleStrategy = (id: StrategyId) => {
+    setEnabledMap((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   // Active trade state
   const [tradeEntryPrice, setTradeEntryPrice] = useState<number>(0);
@@ -50,22 +81,21 @@ export const SignalRing: React.FC<SignalRingProps> = ({
   const [targetOpenTimestamp, setTargetOpenTimestamp] = useState<number>(0);
   const [activeRemainingSecs, setActiveRemainingSecs] = useState<number>(0);
 
-  // Exnova Master Clock (UTC-5)
+  // 200ms Real-Time Master Clock Sync
   const [nowUtc5, setNowUtc5] = useState<number>(Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setNowUtc5(Date.now()), 1000);
+    const timer = setInterval(() => setNowUtc5(Date.now()), 200);
     return () => clearInterval(timer);
   }, []);
 
   const exnovaTimeStr = formatExnovaUTC5(nowUtc5, true);
-  const exnovaSecs = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' })).getSeconds();
-  const secondsToCloseVela = Math.max(0, 60 - exnovaSecs);
+  const nextCandleOpenTimestamp = Math.ceil(nowUtc5 / 60000) * 60000;
+  const secondsToCloseVela = Math.max(0, Math.ceil((nextCandleOpenTimestamp - nowUtc5) / 1000));
 
   // State Machine Tick & Transitions
   useEffect(() => {
     if (enginePhase === 'WAITING_CANDLE') {
-      const now = Date.now();
-      const diffSecs = Math.max(0, Math.ceil((targetOpenTimestamp - now) / 1000));
+      const diffSecs = Math.max(0, Math.ceil((targetOpenTimestamp - nowUtc5) / 1000));
 
       if (soundEnabled && diffSecs <= 3 && diffSecs > 0) {
         soundManager.playCountdownTick();
@@ -73,21 +103,19 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         soundManager.playSignalReady();
       }
 
-      if (now >= targetOpenTimestamp) {
-        // Transition to ACTIVE_TRADE (State 2)
-        setTradeEntryPrice(currentPrice);
-        setEnginePhase('ACTIVE_TRADE');
+      if (nowUtc5 >= targetOpenTimestamp) {
+        // Trigger candle fetch and census execution at exact candle open (00:00:00)
+        executeCensusEvaluation();
       }
     } else if (enginePhase === 'ACTIVE_TRADE') {
-      const now = Date.now();
-      const remSecs = Math.max(0, Math.ceil((tradeEndTimestamp - now) / 1000));
+      const remSecs = Math.max(0, Math.ceil((tradeEndTimestamp - nowUtc5) / 1000));
       setActiveRemainingSecs(remSecs);
 
       if (soundEnabled && remSecs <= 10 && remSecs > 0) {
         soundManager.playCountdownTick();
       }
 
-      if (now >= tradeEndTimestamp) {
+      if (nowUtc5 >= tradeEndTimestamp) {
         // Resolve trade
         const isWin = tradeDirection === 'CALL' ? currentPrice > tradeEntryPrice : currentPrice < tradeEntryPrice;
         const resultRes = isWin ? 'GANADA G0' : 'PERDIDA';
@@ -115,7 +143,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
         setEnginePhase('TRADE_RESULT');
       }
     }
-  }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, currentPrice, tradeDirection, tradeEntryPrice, pair, selectedExpiration, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
+  }, [enginePhase, targetOpenTimestamp, tradeEndTimestamp, nowUtc5, currentPrice, tradeDirection, tradeEntryPrice, pair, selectedExpiration, soundEnabled, auditResult, onAddHistory, onUpdateBalance]);
 
   // Fetch candles with Binance fallback for crypto and timeout/synthetic fallback for Forex
   const fetchCandlesForAudit = async (): Promise<{ c1: Candle[]; c5: Candle[] }> => {
@@ -189,36 +217,32 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     return { c1: fallbackC1, c5: fallbackC1.filter((_, idx) => idx % 5 === 0) };
   };
 
-  // 10-Second Audit Trigger with Guaranteed Signal Emission
-  const handleStartAudit = async () => {
-    if (newsShieldActive || enginePhase !== 'IDLE' || isAuditing) return;
-    setStatusMessage(null);
-    setIsAuditing(true);
-    setAuditCountdown(10);
+  const handleStartAnalysis = () => {
+    if (newsShieldActive || enginePhase !== 'IDLE') return;
+    setErrorMessage(null);
+    setAuditResult(null);
+    // Target the next candle open boundary (00:00:00)
+    const nextCandle = Math.ceil(Date.now() / 60000) * 60000;
+    setTargetOpenTimestamp(nextCandle);
+    setEnginePhase('WAITING_CANDLE');
+  };
 
-    let count = 10;
-    const interval = setInterval(async () => {
-      count -= 1;
-      setAuditCountdown(count);
+  const executeCensusEvaluation = async () => {
+    const { c1, c5 } = await fetchCandlesForAudit();
+    const expMins = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
+    const result = runSixStrategyCensus(c1, c5, expMins, enabledMap);
 
-      if (count <= 0) {
-        clearInterval(interval);
-        setIsAuditing(false);
+    if (!result.valid) {
+      setErrorMessage(result.errorMessage || '⚠️ SIN CONSENSO SUFICIENTE — ESPERANDO PRÓXIMA VELA');
+      setEnginePhase('IDLE');
+      return;
+    }
 
-        const { c1, c5 } = await fetchCandlesForAudit();
-        const expMins = selectedExpiration === '1M' ? 1 : selectedExpiration === '2M' ? 2 : selectedExpiration === '5M' ? 5 : 10;
-        const pipMult = pair.includes('JPY') ? 100 : pair.includes('XAU') || pair.includes('BTC') || pair.includes('ETH') ? 10 : 10000;
-
-        const enabledMap = { quantum: true, cipher: true, nexus: true, helix: true, specter: true, zenith: true };
-        const result = runSixStrategyCensus(c1, c5, expMins, enabledMap);
-        setAuditResult(result);
-
-        setTargetOpenTimestamp(result.nextCandleOpenTimestamp);
-        setTradeEndTimestamp(result.tradeEndTimestamp);
-        setTradeDirection(result.direction);
-        setEnginePhase('WAITING_CANDLE');
-      }
-    }, 1000);
+    setAuditResult(result);
+    setTradeEntryPrice(currentPrice);
+    setTradeDirection(result.direction);
+    setTradeEndTimestamp(result.tradeEndTimestamp);
+    setEnginePhase('ACTIVE_TRADE');
   };
 
   const isJPY = pair.includes('JPY');
@@ -237,7 +261,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
     : null;
 
   return (
-    <div className="w-full lg:w-[420px] flex flex-col gap-4 font-mono select-none">
+    <div className="w-full lg:w-[440px] flex flex-col gap-4 select-none">
       {/* Panel Superior: Exnova Master Clock & Expiration */}
       <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col gap-4">
         <div className="flex items-center justify-between">
@@ -247,11 +271,11 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
         {/* Master Clock Badge */}
         <div className="bg-[#0B0E14] border border-cyan-500/40 rounded-lg p-2.5 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5 text-cyan-300 font-bold">
+          <div className="flex items-center gap-1.5 text-cyan-300 font-bold" style={tabularStyle}>
             <Clock className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
             <span>🕒 EXNOVA (UTC-5): {exnovaTimeStr}</span>
           </div>
-          <span className="text-emerald-400 font-bold">Vela cierra: {formatDigitalClock(secondsToCloseVela)}</span>
+          <span className="text-emerald-400 font-bold" style={tabularStyle}>Vela cierra: {formatDigitalClock(secondsToCloseVela)}</span>
         </div>
 
         {/* Expiration Selector */}
@@ -268,6 +292,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                     ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg'
                     : 'bg-[#0B0E14] border-[#1E222D] text-gray-400 hover:text-white'
                 }`}
+                style={tabularStyle}
               >
                 {tf === '1M' ? '1 MIN' : tf === '2M' ? '2 MIN' : tf === '5M' ? '5 MIN' : '10 MIN'}
               </button>
@@ -291,23 +316,78 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
+        {/* 2. Strategies Panel ABOVE the Analyze button */}
+        <div className="bg-[#0B0E14] border border-[#1E222D] rounded-xl p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between pb-2 border-b border-[#1E222D]">
+            <span className="text-xs font-bold text-white uppercase tracking-wider">6 Estrategias Cuánticas</span>
+            <button
+              onClick={toggleAllStrategies}
+              disabled={enginePhase !== 'IDLE'}
+              className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
+            >
+              {allStrategiesEnabled ? <CheckSquare className="w-4 h-4 text-cyan-400" /> : <Square className="w-4 h-4 text-gray-500" />}
+              <span>⊞ Usar todas las estrategias</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { id: 'quantum' as StrategyId, name: 'Quantum', sub: 'Tendencia e impulso' },
+              { id: 'cipher' as StrategyId, name: 'Cipher', sub: 'RSI + Estocástico' },
+              { id: 'nexus' as StrategyId, name: 'Nexus', sub: 'Bollinger 20,2' },
+              { id: 'helix' as StrategyId, name: 'Helix', sub: 'ADX 14 + Volumen' },
+              { id: 'specter' as StrategyId, name: 'Specter', sub: 'EMA 9/21' },
+              { id: 'zenith' as StrategyId, name: 'Zenith', sub: 'Envolvente / Pin Bar' },
+            ].map((strat) => {
+              const isEnabled = enabledMap[strat.id];
+              return (
+                <button
+                  key={strat.id}
+                  onClick={() => toggleStrategy(strat.id)}
+                  disabled={enginePhase !== 'IDLE'}
+                  className={`p-2.5 rounded-lg border text-left flex items-start justify-between transition ${
+                    isEnabled
+                      ? 'bg-cyan-950/40 border-cyan-500/50 text-white'
+                      : 'bg-[#131722] border-[#1E222D] text-gray-500'
+                  }`}
+                >
+                  <div className="flex flex-col">
+                    <span className="text-xs font-bold">{strat.name}</span>
+                    <span className="text-[9px] text-gray-400">{strat.sub}</span>
+                  </div>
+                  {isEnabled ? <CheckSquare className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /> : <Square className="w-3.5 h-3.5 text-gray-600 shrink-0 mt-0.5" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Dynamic Main Button */}
         <button
-          onClick={handleStartAudit}
-          disabled={isAuditing || enginePhase !== 'IDLE' || newsShieldActive}
+          onClick={handleStartAnalysis}
+          disabled={enginePhase !== 'IDLE' || newsShieldActive}
           className={`w-full py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 ${
             newsShieldActive
               ? 'bg-gray-800 text-gray-500 cursor-not-allowed'
-              : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60'
+              : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-cyan-950/60 cursor-pointer'
           }`}
+          style={tabularStyle}
         >
-          {isAuditing ? <Play className="w-4 h-4 text-cyan-300 animate-pulse" /> : <Play className="w-4 h-4 fill-current" />}
-          {isAuditing ? `🔍 AUDITANDO ${pair} (${selectedExpiration}) • 00:00:${String(auditCountdown).padStart(2, '0')}` : `▶ ANALIZAR ${pair} • ${selectedExpiration}`}
+          <Play className="w-4 h-4 fill-current" />
+          {enginePhase === 'WAITING_CANDLE'
+            ? `ESCANEANDO VELA • 00:00:${String(secondsToCloseVela).padStart(2, '0')}`
+            : `▶ ANALIZAR ${pair} • ${selectedExpiration}`}
         </button>
+
+        {errorMessage && (
+          <div className="p-3 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-300 text-xs text-center font-bold animate-pulse">
+            {errorMessage}
+          </div>
+        )}
       </div>
 
       {/* Main Execution Card (States: IDLE, WAITING_CANDLE, ACTIVE_TRADE) */}
-        <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
+      <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl flex flex-col items-center relative overflow-hidden">
         <div className="flex items-center justify-between w-full mb-4">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-cyan-400" />
@@ -319,7 +399,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
                 onClick={() => {
                   setEnginePhase('IDLE');
                   setAuditResult(null);
-                  setIsAuditing(false);
+                  setErrorMessage(null);
                 }}
                 className="text-[10px] text-amber-300 hover:text-white bg-amber-500/20 border border-amber-500/40 px-2.5 py-1 rounded transition cursor-pointer font-bold"
               >
@@ -346,136 +426,87 @@ export const SignalRing: React.FC<SignalRingProps> = ({
           </div>
         )}
 
-        {/* State 0: IDLE / AUDITING / RESULT */}
-        {enginePhase === 'IDLE' && (() => {
-          const auditProgress = isAuditing ? Math.round(((10 - auditCountdown) / 10) * 100) : (auditResult ? 100 : 0);
-          const pillarsPassedCount = auditResult ? auditResult.pillars.filter(p => p.passed).length : (isAuditing ? Math.floor((auditProgress / 100) * 4) : 0);
-
-          return (
-            <div className="w-full flex flex-col items-center py-4 gap-4">
-              {/* Radial Progress Circle */}
-              <div className="relative w-36 h-36 flex items-center justify-center">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                  <circle cx="50" cy="50" r="42" stroke="#1E222D" strokeWidth="8" fill="transparent" />
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="42"
-                    stroke="#06B6D4"
-                    strokeWidth="8"
-                    strokeDasharray={264}
-                    strokeDashoffset={264 - (264 * auditProgress) / 100}
-                    strokeLinecap="round"
-                    fill="transparent"
-                    className="transition-all duration-300"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center justify-center text-center">
-                  <span className="text-3xl font-black text-cyan-300 font-mono">{auditProgress}%</span>
-                  <span className="text-[9px] text-gray-400 font-mono uppercase tracking-wider">{pillarsPassedCount} / 4 PILARES</span>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-center font-mono text-cyan-300">
-                {isAuditing ? `🔍 Analizando ${pair} • Conectado a Script EMA 9/21 + Bollinger (20,2) + Volumen` : auditResult ? `🎯 ANÁLISIS COMPLETADO • ${auditResult.probability}% PROBABILIDAD` : `Pulsa arriba para iniciar análisis cuántico`}
-              </div>
-
-              {auditResult && (
-                <div className="w-full bg-black/60 p-4 rounded-xl border border-cyan-500/40 flex flex-col gap-3 text-xs mt-2 shadow-lg">
-                  <div className="py-1.5 px-2.5 rounded bg-cyan-950/70 border border-cyan-500/50 text-cyan-300 text-center font-bold text-[11px]">
-                    ✅ Sincronizado con Script Gráfico (EMA 9/21 + Bollinger + Volumen)
-                  </div>
-                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                    <span className="text-gray-400">DIRECCIÓN:</span>
-                    <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold animate-pulse' : 'text-rose-400 text-sm font-extrabold animate-pulse'}>
-                      {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
-                    </strong>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-400">PROBABILIDAD REAL:</span>
-                    <strong className="text-cyan-300">{auditResult.probability}% (ALTA PRECISIÓN)</strong>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-400">TIEMPO PARA OPERAR:</span>
-                    <strong className="text-emerald-300 font-mono">00:00:{String(secondsToCloseVela).padStart(2, '0')}</strong>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-400">EXPIRACIÓN EXNOVA:</span>
-                    <strong className="text-amber-300">{auditResult.expiryTimeExnova}</strong>
-                  </div>
-                </div>
-              )}
+        {/* State 0: IDLE */}
+        {enginePhase === 'IDLE' && (
+          <div className="w-full flex flex-col items-center py-6 gap-4 text-center">
+            <div className="w-16 h-16 rounded-full bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-lg animate-pulse">
+              <Zap className="w-8 h-8" />
             </div>
-          );
-        })()}
+            <div className="flex flex-col gap-1">
+              <h4 className="text-sm font-bold text-white">LISTO PARA ESCANEO CUÁNTICO</h4>
+              <p className="text-[11px] text-gray-400 max-w-[300px]">
+                Configura tus estrategias arriba y pulsa <strong className="text-cyan-300">ANALIZAR</strong> para sincronizar con el cierre exacto de la vela en Exnova.
+              </p>
+            </div>
+          </div>
+        )}
 
-        {/* State 1: WAITING_CANDLE */}
-        {enginePhase === 'WAITING_CANDLE' && auditResult && (
+        {/* State 1: WAITING_CANDLE (Escaneando vela en vivo hasta 00:00:00) */}
+        {enginePhase === 'WAITING_CANDLE' && (
           <div className="w-full flex flex-col gap-4">
             <div className="p-4 rounded-xl bg-[#0B0E14] border border-cyan-500/50 flex flex-col items-center gap-2 text-center shadow-lg">
-              <span className="text-[10px] text-cyan-400 uppercase tracking-widest font-bold">⏳ ESPERANDO APERTURA DE VELA • HAZ CLIC EN EXNOVA AL LLEGAR A 00:00:00</span>
-              <div className="text-4xl font-black text-cyan-300 tracking-wider">
-                {formatDigitalClock(Math.max(0, (targetOpenTimestamp - nowUtc5) / 1000))}
+              <span className="text-[10px] text-cyan-400 uppercase tracking-widest font-bold">🔍 ESCANEANDO VELA EN VIVO (SIN VEREDICTO HASTA CIERRE)</span>
+              <div className="text-4xl font-black text-cyan-300 tracking-wider" style={tabularStyle}>
+                {formatDigitalClock(secondsToCloseVela)}
               </div>
+              <span className="text-[10px] text-gray-400">Sincronizado con apertura de vela en Exnova (UTC-5)</span>
             </div>
 
             <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">DIRECCIÓN:</span>
-                <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 font-extrabold text-sm' : 'text-rose-400 font-extrabold text-sm'}>
-                  {auditResult.direction === 'CALL' ? '↗ SUBE (CALL)' : '↘ BAJA (PUT)'}
-                </strong>
+              <div className="text-cyan-300 font-bold text-center pb-2 border-b border-white/10">
+                Estrategias evaluando mercado en tiempo real...
               </div>
-              <div className="py-1 px-2.5 rounded bg-cyan-950/60 border border-cyan-500/40 text-cyan-300 text-center font-bold text-[11px]">
-                {auditResult.patternName === 'REBOTE PIN BAR BOLLINGER' ? '🎯 PATRÓN: REBOTE PIN BAR BOLLINGER' : '⚡ PATRÓN: ENVOLVENTE INSTITUCIONAL'}
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">PROBABILIDAD REAL:</span>
-                <strong className="text-cyan-300 text-sm">{auditResult.probability}% (ALTA PRECISIÓN)</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">HORA ENTRADA EXNOVA (UTC-5):</span>
-                <strong className="text-white">{auditResult.entryTimeExnova}</strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-400">HORA EXPIRACIÓN EXNOVA:</span>
-                <strong className="text-amber-300">{auditResult.expiryTimeExnova}</strong>
-              </div>
-              <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                <span className="text-gray-400">PRECIO ENTRADA:</span>
-                <strong className="text-gray-300">A la espera de apertura...</strong>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                {Object.entries(enabledMap).map(([id, active]) => (
+                  <div key={id} className={`p-2 rounded border flex items-center justify-between ${active ? 'bg-cyan-950/30 border-cyan-500/30 text-cyan-200' : 'bg-gray-900 border-gray-800 text-gray-600'}`}>
+                    <span className="capitalize">{id}</span>
+                    <span className="animate-pulse">{active ? 'Analizando...' : 'Inactivo'}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
         )}
 
         {/* State 2: ACTIVE_TRADE */}
-        {enginePhase === 'ACTIVE_TRADE' && (
+        {enginePhase === 'ACTIVE_TRADE' && auditResult && (
           <div className="w-full flex flex-col gap-4">
             <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 text-center shadow-2xl transition-colors duration-300 ${
               isWinning ? 'bg-[#064E3B]/95 border-[#10B981] text-emerald-100 shadow-emerald-950/60' : 'bg-[#7F1D1D]/95 border-[#EF4444] text-rose-100 shadow-rose-950/60'
             }`}>
               <span className="text-[10px] uppercase tracking-widest font-bold">⚡ OPERACIÓN ACTIVA EN CURSO</span>
-              <div className="text-4xl font-black tracking-wider">
+              <div className="text-4xl font-black tracking-wider" style={tabularStyle}>
                 {formatDigitalClock(activeRemainingSecs)}
               </div>
               <span className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
                 isWinning ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400' : 'bg-rose-500/30 text-rose-200 border-rose-400'
-              }`}>
+              }`} style={tabularStyle}>
                 {isWinning ? `✅ GANANDO (+${pipDiff.toFixed(1)} PIPS)` : `❌ EN CONTRA (${pipDiff.toFixed(1)} PIPS)`}
               </span>
             </div>
 
-            <div className="bg-black/60 p-4 rounded-xl border border-white/10 grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <span className="text-gray-400 block text-[10px]">PRECIO ENTRADA</span>
-                <strong className="text-white text-sm">{tradeEntryPrice.toFixed(decimals)}</strong>
-              </div>
-              <div>
-                <span className="text-gray-400 block text-[10px]">PRECIO ACTUAL</span>
-                <strong className={`text-sm font-bold ${isWinning ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {currentPrice.toFixed(decimals)}
+            <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-3 text-xs">
+              <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                <span className="text-gray-400">DIRECCIÓN:</span>
+                <strong className={auditResult.direction === 'CALL' ? 'text-emerald-400 text-sm font-extrabold animate-pulse' : 'text-rose-400 text-sm font-extrabold animate-pulse'}>
+                  {auditResult.direction === 'CALL' ? '↗ COMPRA (SUBE)' : '↘ VENTA (BAJA)'}
                 </strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-gray-400">PROBABILIDAD REAL:</span>
+                <strong className="text-cyan-300" style={tabularStyle}>{auditResult.probability}% (ALTA PRECISIÓN)</strong>
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/10">
+                <div>
+                  <span className="text-gray-400 block text-[10px]">PRECIO ENTRADA</span>
+                  <strong className="text-white text-sm" style={tabularStyle}>{tradeEntryPrice.toFixed(decimals)}</strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[10px]">PRECIO ACTUAL</span>
+                  <strong className={`text-sm font-bold ${isWinning ? 'text-emerald-300' : 'text-rose-300'}`} style={tabularStyle}>
+                    {currentPrice.toFixed(decimals)}
+                  </strong>
+                </div>
               </div>
             </div>
 
@@ -504,7 +535,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
               onClick={() => {
                 setEnginePhase('IDLE');
                 setAuditResult(null);
-                setIsAuditing(false);
+                setErrorMessage(null);
               }}
               className="mt-2 py-2.5 px-5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg text-xs uppercase transition shadow-md cursor-pointer"
             >
@@ -517,8 +548,8 @@ export const SignalRing: React.FC<SignalRingProps> = ({
       {auditResult && enginePhase !== 'ACTIVE_TRADE' && (
         <div className="bg-[#131722] border border-[#1E222D] rounded-xl p-5 shadow-xl">
           <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3 flex items-center justify-between">
-            <span>6 Estrategias Cuánticas Activas</span>
-            <span className="text-cyan-400">{auditResult.strategies.filter(s => s.vote !== 'NONE').length}/6 Votos</span>
+            <span>Desglose 6 Estrategias Cuánticas</span>
+            <span className="text-cyan-400" style={tabularStyle}>{auditResult.strategies.filter(s => s.vote !== 'NONE').length}/6 Votos</span>
           </h4>
 
           <div className="space-y-2">

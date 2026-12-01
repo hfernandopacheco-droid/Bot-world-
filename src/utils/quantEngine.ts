@@ -322,15 +322,16 @@ export function runSixStrategyCensus(
 
   const totalWeight = active.reduce((acc, s) => acc + s.weight, 0) || 1;
   const direction: TradeDirection =
-    weightedCall > weightedPut && votesCall >= 2
+    weightedCall > weightedPut && votesCall >= 3
       ? 'CALL'
-      : weightedPut > weightedCall && votesPut >= 2
+      : weightedPut > weightedCall && votesPut >= 3
       ? 'PUT'
       : 'NONE';
 
   const winningWeight = direction === 'CALL' ? weightedCall : direction === 'PUT' ? weightedPut : 0;
-  const rawProb = Math.round(72 + (winningWeight / totalWeight) * 23);
-  const probability = direction === 'NONE' ? 0 : Math.min(95, rawProb);
+  const rawProb = Math.round(78 + (winningWeight / totalWeight) * 17);
+  const probability = direction === 'NONE' ? 0 : Math.min(95, Math.max(78, rawProb));
+  const maxVotes = Math.max(votesCall, votesPut);
 
   const pillars: PillarStatus[] = [
     { name: 'Pilar 1 (Tendencia EMA)', passed: specterVote !== 'NONE', detail: specterVote !== 'NONE' ? 'Confluencia' : 'Neutra' },
@@ -341,8 +342,28 @@ export function runSixStrategyCensus(
 
   const patternName = zenithVote !== 'NONE' ? 'REBOTE PIN BAR BOLLINGER' : 'ENVOLVENTE INSTITUCIONAL';
 
+  if (direction === 'NONE' || maxVotes < 3) {
+    return {
+      valid: false,
+      errorMessage: `⚠️ SIN CONSENSO SUFICIENTE (${maxVotes}/6 VOTOS) — ESPERANDO PRÓXIMA VELA`,
+      direction: 'NONE',
+      probability: 0,
+      votesCall,
+      votesPut,
+      activeCount: active.length,
+      patternBadge: 'SIN CONSENSO',
+      patternName: 'SIN CONSENSO',
+      strategies: allStrategies,
+      pillars,
+      nextCandleOpenTimestamp,
+      tradeEndTimestamp,
+      entryTimeExnova: formatExnovaUTC5(nextCandleOpenTimestamp, true),
+      expiryTimeExnova: formatExnovaUTC5(tradeEndTimestamp, false),
+    };
+  }
+
   return {
-    valid: direction !== 'NONE',
+    valid: true,
     direction,
     probability,
     votesCall,
