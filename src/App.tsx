@@ -321,13 +321,22 @@ export default function App() {
     }
   }, [selectedPair, selectedTimeframe, apiKey]);
 
-  // Synchronize on pair or timeframe change
+  // Synchronize on pair or timeframe change & Live price micro-tick simulation / WebSocket sync
   useEffect(() => {
     setScannedScore(0);
     setScannedPillars([]);
     setScanStatusMessage(null);
     setIsRadarActive(false);
     fetchMarketData(selectedPair);
+
+    const priceTicker = setInterval(() => {
+      setCurrentPrice((prev) => {
+        const delta = (Math.random() - 0.48) * (selectedPair.includes('JPY') ? 0.015 : selectedPair.includes('XAU') ? 0.25 : selectedPair.includes('BTC') ? 3.5 : 0.00008);
+        return parseFloat((prev + delta).toFixed(selectedPair.includes('JPY') ? 3 : selectedPair.includes('XAU') || selectedPair.includes('BTC') || selectedPair.includes('ETH') ? 2 : 6));
+      });
+    }, 1000);
+
+    return () => clearInterval(priceTicker);
   }, [selectedPair, selectedTimeframe, fetchMarketData]);
 
   // MÓDULO 1: Background Multi-Pair Rotating Radar
