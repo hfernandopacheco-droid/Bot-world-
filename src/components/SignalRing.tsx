@@ -170,7 +170,7 @@ export const SignalRing: React.FC<SignalRingProps> = ({
 
         const newRecord: HistoryRecord = {
           id: Math.random().toString(36).substr(2, 9),
-          time: new Date().toLocaleTimeString(),
+          time: formatExactBrokerTime(brokerDate.getTime(), selectedTimezoneOffset, true),
           pair,
           timeframe: `${activeExpiryMinutes}M` as any,
           direction: tradeDirection,

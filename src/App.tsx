@@ -9,6 +9,7 @@ import { CatalogerPanel } from './components/CatalogerPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { BacktestModal } from './components/BacktestModal';
 import confetti from 'canvas-confetti';
+import { formatBrokerTime24 } from './utils/quantEngine';
 
 const ALL_ASSETS: ForexPair[] = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'EUR/JPY', 'AUD/USD', 'USD/CAD', 'EUR/GBP', 'GBP/JPY', 'XAU/USD', 'BTC/USD', 'ETH/USD'];
 
@@ -185,7 +186,7 @@ export default function App() {
 
     const newRecord: HistoryRecord = {
       id: Math.random().toString(36).substr(2, 9),
-      time: new Date().toLocaleTimeString(),
+      time: formatBrokerTime24(Date.now(), -5, true),
       pair: saved.pair,
       timeframe: saved.timeframe,
       direction: saved.direction,
@@ -199,7 +200,7 @@ export default function App() {
     setDemoBalanceHistory((b) => {
       const lastBal = b[b.length - 1]?.balance || 10000;
       const diff = resultRes.includes('GANADA') ? 85 : -100;
-      return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
+      return [...b.slice(-15), { time: formatBrokerTime24(Date.now(), -5, false), balance: lastBal + diff }];
     });
 
     localStorage.removeItem('exnova_active_order');
@@ -647,7 +648,7 @@ export default function App() {
             setDemoBalanceHistory((b) => {
               const lastBal = b[b.length - 1]?.balance || 10000;
               const diff = resultRes.includes('GANADA') ? 85 : -100;
-              return [...b.slice(-15), { time: new Date().toLocaleTimeString().slice(0, 5), balance: lastBal + diff }];
+              return [...b.slice(-15), { time: formatBrokerTime24(Date.now(), -5, false), balance: lastBal + diff }];
             });
           }}
           g1PendingOrder={g1PendingOrder}
